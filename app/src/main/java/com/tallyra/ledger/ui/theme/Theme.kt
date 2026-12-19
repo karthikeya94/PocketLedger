@@ -23,69 +23,81 @@ data class LedgerColors(
 )
 
 private val EmeraldChartPalette = listOf(
-    Color(0xFF10B981),
-    Color(0xFF14B8A6),
-    Color(0xFF38BDF8),
-    Color(0xFF6366F1),
-    Color(0xFFF59E0B),
-    Color(0xFFEC4899),
-    Color(0xFF84CC16),
-    Color(0xFF64748B)
+    Color(0xFF10B981), // Emerald
+    Color(0xFFF97316), // Orange
+    Color(0xFF6366F1), // Indigo
+    Color(0xFFF43F5E), // Rose
+    Color(0xFFFACC15), // Yellow
+    Color(0xFF0EA5E9), // Sky
+    Color(0xFFA855F7), // Purple
+    Color(0xFF84CC16), // Lime
+    Color(0xFFEC4899), // Pink
+    Color(0xFF64748B)  // Slate
 )
 
 private val OceanChartPalette = listOf(
-    Color(0xFF38BDF8),
-    Color(0xFF60A5FA),
-    Color(0xFF818CF8),
-    Color(0xFF2DD4BF),
-    Color(0xFFFBBF24),
-    Color(0xFFFB7185),
-    Color(0xFFA78BFA),
-    Color(0xFF94A3B8)
+    Color(0xFF0EA5E9), // Sky
+    Color(0xFFF97316), // Orange
+    Color(0xFF10B981), // Emerald
+    Color(0xFFF43F5E), // Rose
+    Color(0xFFFACC15), // Yellow
+    Color(0xFF8B5CF6), // Violet
+    Color(0xFF84CC16), // Lime
+    Color(0xFFEC4899), // Pink
+    Color(0xFF14B8A6), // Teal
+    Color(0xFF64748B)  // Slate
 )
 
 private val VioletChartPalette = listOf(
-    Color(0xFFA78BFA),
-    Color(0xFFC084FC),
-    Color(0xFF38BDF8),
-    Color(0xFF34D399),
-    Color(0xFFF472B6),
-    Color(0xFFFBBF24),
-    Color(0xFF818CF8),
-    Color(0xFF94A3B8)
+    Color(0xFF8B5CF6), // Violet
+    Color(0xFFF59E0B), // Amber
+    Color(0xFF10B981), // Emerald
+    Color(0xFFF43F5E), // Rose
+    Color(0xFF0EA5E9), // Sky
+    Color(0xFF84CC16), // Lime
+    Color(0xFFF97316), // Orange
+    Color(0xFF14B8A6), // Teal
+    Color(0xFFEC4899), // Pink
+    Color(0xFF64748B)  // Slate
 )
 
 private val SlateChartPalette = listOf(
-    Color(0xFF2DD4BF),
-    Color(0xFF64748B),
-    Color(0xFF38BDF8),
-    Color(0xFFA3E635),
-    Color(0xFFCBD5E1),
-    Color(0xFF818CF8),
-    Color(0xFFF59E0B),
-    Color(0xFF94A3B8)
+    Color(0xFF2DD4BF), // Teal
+    Color(0xFFF97316), // Orange
+    Color(0xFF6366F1), // Indigo
+    Color(0xFFF43F5E), // Rose
+    Color(0xFFFACC15), // Yellow
+    Color(0xFFA855F7), // Purple
+    Color(0xFF84CC16), // Lime
+    Color(0xFF0EA5E9), // Sky
+    Color(0xFFEC4899), // Pink
+    Color(0xFF94A3B8)  // Slate
 )
 
 private val AmberChartPalette = listOf(
-    Color(0xFFF59E0B),
-    Color(0xFFFBBF24),
-    Color(0xFF10B981),
-    Color(0xFF38BDF8),
-    Color(0xFFFB923C),
-    Color(0xFFA78BFA),
-    Color(0xFF84CC16),
-    Color(0xFF94A3B8)
+    Color(0xFFF59E0B), // Amber
+    Color(0xFF2563EB), // Blue
+    Color(0xFF10B981), // Emerald
+    Color(0xFFE11D48), // Rose
+    Color(0xFF8B5CF6), // Violet
+    Color(0xFF06B6D4), // Cyan
+    Color(0xFF84CC16), // Lime
+    Color(0xFFEC4899), // Pink
+    Color(0xFFF97316), // Orange
+    Color(0xFF64748B)  // Slate
 )
 
 private val SunsetChartPalette = listOf(
-    Color(0xFFFF6B5B),
-    Color(0xFFFB923C),
-    Color(0xFFFACC15),
-    Color(0xFF34D399),
-    Color(0xFF38BDF8),
-    Color(0xFF818CF8),
-    Color(0xFFF472B6),
-    Color(0xFF94A3B8)
+    Color(0xFFFF6B5B), // Coral
+    Color(0xFF0EA5E9), // Sky
+    Color(0xFF8B5CF6), // Violet
+    Color(0xFF10B981), // Emerald
+    Color(0xFFFACC15), // Yellow
+    Color(0xFFEC4899), // Pink
+    Color(0xFF14B8A6), // Teal
+    Color(0xFFF97316), // Orange
+    Color(0xFF84CC16), // Lime
+    Color(0xFF64748B)  // Slate
 )
 
 fun chartPaletteFor(palette: AppColorPalette): List<Color> = when (palette) {

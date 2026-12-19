@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,7 +31,6 @@ import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.roundToInt
 
 private enum class StatsPeriod(val label: String) {
@@ -102,12 +102,13 @@ fun StatsScreen(container: AppContainer) {
         }
     }
 
+    val locale = LocalConfiguration.current.locales[0]
     val headerLabel = when (periodMode) {
         StatsPeriod.WEEKLY -> {
             val (s, e) = BillingPeriodCalculator.weekRange(anchorDate, weekStartDay)
-            "${s.format(DateTimeFormatter.ofPattern("dd MMM"))} - ${e.format(DateTimeFormatter.ofPattern("dd MMM"))}"
+            "${s.format(DateTimeFormatter.ofPattern("dd MMM", locale))} - ${e.format(DateTimeFormatter.ofPattern("dd MMM", locale))}"
         }
-        StatsPeriod.MONTHLY -> anchorMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()))
+        StatsPeriod.MONTHLY -> anchorMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", locale))
         StatsPeriod.ANNUALLY -> anchorMonth.year.toString()
         StatsPeriod.PERIOD -> "$customStart ~ $customEnd"
     }

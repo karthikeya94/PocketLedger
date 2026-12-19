@@ -71,4 +71,40 @@ class LlmPromptBuilderTest {
         assertEquals("", res.promptText)
         assertEquals(0, res.estimatedTokens)
     }
+
+    @Test
+    fun `custom question renders under Your Question section and updates token estimate`() {
+        val base = LlmPromptBuilder.build(
+            transactions = sampleTxs,
+            mode = LlmExportMode.SUMMARY_ONLY,
+            startDate = LocalDate.of(2025, 11, 1),
+            endDate = LocalDate.of(2025, 11, 30)
+        )
+        val template = LlmPromptBuilder.DefaultPromptTemplates.first()
+        val withQuestion = LlmPromptBuilder.build(
+            transactions = sampleTxs,
+            mode = LlmExportMode.SUMMARY_ONLY,
+            startDate = LocalDate.of(2025, 11, 1),
+            endDate = LocalDate.of(2025, 11, 30),
+            customQuestion = template.promptText
+        )
+        assertFalse(base.promptText.contains("## Your Question"))
+        assertTrue(withQuestion.promptText.contains("## Your Question"))
+        assertTrue(withQuestion.promptText.contains(template.promptText))
+        assertTrue(withQuestion.estimatedTokens > base.estimatedTokens)
+        assertEquals(5, LlmPromptBuilder.DefaultPromptTemplates.size)
+        assertTrue(LlmPromptBuilder.DefaultPromptTemplates.all { it.label.isNotBlank() && it.promptText.isNotBlank() })
+    }
+
+    @Test
+    fun `blank custom question omits Your Question section`() {
+        val res = LlmPromptBuilder.build(
+            transactions = sampleTxs,
+            mode = LlmExportMode.SUMMARY_ONLY,
+            startDate = LocalDate.of(2025, 11, 1),
+            endDate = LocalDate.of(2025, 11, 30),
+            customQuestion = "   \n  "
+        )
+        assertFalse(res.promptText.contains("## Your Question"))
+    }
 }

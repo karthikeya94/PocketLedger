@@ -1,0 +1,28 @@
+# Tasks
+
+## 1. Data/DB — Export Backup Schema Migration
+
+- [x] 1.1 Create `tools/migrate_pocketledger_export.py` that builds the target database from `app/src/main/assets/money_android_empty.sqlite`, refuses `--output == --source`, keeps reference `ASSETGROUP` (11 rows), `CURRENCY` (1 row `INR_INR`), `TAG` (2 system rows), and `ZETC` (20 rows), remaps `ASSETS` (`1→11` Cash, `2→1` Accounts, `3→2` Card), copies all 67 `ZCATEGORY` rows (including `64` `PG Rent`, `65` `rent`, `66` `eb`, `67` `turf`), drops the 3 soft-deleted `INOUTCOME` rows (`IS_DEL = 1`: `AID` 2134, 2139, 2144), expands the 2 `txn_split` transactions (`AID` 2142 → `tea` ₹20 + `Beverages` ₹20; `AID` 2150 → `Laundry` ₹99 + `snack` ₹176) into 4 categorized `INOUTCOME` rows with deterministic UIDs, backfills the 8 trimmed `txn.note` values into `INOUTCOME.ZDATA`, remaps `INOUTCOME.assetUid`/`toAssetUid`, runs `VACUUM` + `PRAGMA integrity_check`, and asserts all schema and financial invariants.
+- [x] 1.2 Run `python3 tools/migrate_pocketledger_export.py` to generate `docs/pocketledger_backup_migrated.sqlite` while keeping `docs/1pocketledger_export.sqlite` untouched, and verify script assertions confirm: `PRAGMA user_version = 19`, exact 18 uppercase tables, 32 reference indexes, 0 triggers, 0 views, 2,195 active `INOUTCOME` rows, ₹3,500.00 total income, ₹634,157.23 total expense, 0 empty `ctgUid`, 0 orphaned UIDs, 67 `ZCATEGORY` rows, 11 `ASSETGROUP` rows, 20 `ZETC` rows, and 8 backfilled `ZDATA` notes.
+
+## 2. Domain/Repository & Migration Tests
+
+- [x] 2.1 Add Robolectric tests in `app/src/test/java/com/tallyra/ledger/SchemaAndReferenceDatasetTest.kt` verifying that (a) `docs/pocketledger_backup_migrated.sqlite` passes `LegacyLedgerDb.validateSqliteFile()`, (b) loading it into `LedgerRepository` returns 2,195 active transactions totaling ₹3,500.00 income and ₹634,157.23 expense with zero empty `categoryUid`, (c) the 4 split rows and 8 backfilled `description` notes appear accurately, (d) `AccountsScreen`/repository `group.uid == "2"` classifies `Card` (not `Accounts`), (e) untouched `docs/1pocketledger_export.sqlite` is rejected by `LegacyLedgerDb.validateSqliteFile()` due to missing uppercase `CURRENCY`, and (f) empty optional tables return empty collections cleanly. Run `./gradlew testDebugUnitTest --tests com.tallyra.ledger.SchemaAndReferenceDatasetTest` and confirm all pass.
+- [x] 2.2 Verify no Room/SQLite asset regressions (`LocalFeaturesDatabase` remains at `version = 4`, `money_android_empty.sqlite` remains at `user_version = 19`, and `LocalFeaturesMigrationTest` passes via `./gradlew testDebugUnitTest --tests com.tallyra.ledger.LocalFeaturesMigrationTest`).
+
+## 3. Compose UI & Launcher Icon Resources
+
+- [x] 3.1 Redraw `app/src/main/res/drawable/ic_launcher_monochrome.xml` using only opaque `#FFFFFF` fills and `android:fillType="evenOdd"` subpaths / separated polygons inside the `66dp` safe zone of the `108dp` viewport (zero opaque `#000000` fills or strokes), reproducing the color icon's peeking banknote with crease line and seal cutout, slot divider gap, inner top fold groove, stitched bottom accent, recessed side clasp bay with floating clasp pill and snap-button hole, and left card/ledger lines. Verify with a script/XML check that zero `#000000` or `#FF000000` fill/stroke paths exist and render an alpha-mask PNG preview (checking legibility at 48dp and 108dp on both light and dark Material You tint backgrounds).
+- [x] 3.2 Update user-facing app name and brand copy to `PocketLedger` across `app/src/main/res/values/strings.xml` (`app_name` → `PocketLedger`), `app/src/main/java/com/tallyra/ledger/ui/screens/MoreAndSettingsScreens.kt` (`MoreScreen` top bar `PocketLedger` and `BackupScreen` banner `zero PocketLedger-only tables mixed in`), `app/src/main/java/com/tallyra/ledger/ui/screens/RecurringRulesScreen.kt` (`Zero background threads — evaluated when you open PocketLedger`), and `app/src/main/java/com/tallyra/ledger/ui/screens/LlmExportScreen.kt` (clip label `PocketLedger Prompt`, default filename `pocketledger_analysis.md`), keeping `applicationId` (`com.tallyra.ledger`) unchanged. Verify with `grep -rn -i "coinleaf" app/src/main/` returning zero hits.
+- [x] 3.3 Update `LocalFeaturesDatabase.kt` KDoc comment if referencing `Coinleaf` and verify `grep -rn "com.tallyra.ledger" app/build.gradle.kts` confirms `applicationId` and persistence identifiers remain unchanged.
+
+## 4. Integration & Build Verification
+
+- [x] 4.1 Run the full unit test suite (`./gradlew testDebugUnitTest`) and build a debug APK (`./gradlew assembleDebug`), confirming zero compilation/resource errors.
+- [x] 4.2 Inspect rendered color (`ic_launcher_background` + `ic_launcher_foreground`) vs monochrome (`ic_launcher_monochrome` alpha mask tinted in Material You light/dark palettes) icon previews side-by-side to confirm visual parity and safe-zone clearance, plus check `aapt2 dump badging app/build/outputs/apk/debug/app-debug.apk` confirms `application-label:'PocketLedger'`.
+- [x] 4.3 Note manual device/emulator verification steps if available: install debug APK over existing `com.tallyra.ledger`, confirm launcher name `PocketLedger`, Material You themed icon details, `MoreScreen`/`BackupScreen`/`RecurringRulesScreen`/`LlmExportScreen` copy, and restore `docs/pocketledger_backup_migrated.sqlite` via `BackupScreen` Data Recovery (confirming loading indicator, success snackbar, and intact balances/transactions).
+
+## Workflow follow-up
+
+- Archive the change once implementation and verification are complete (syncing `app-branding` and `legacy-ledger-storage` specs).
+- Optionally clean up `Coinleaf` mentions in `openspec/specs/transactions-ledger/spec.md` during archive if desired.

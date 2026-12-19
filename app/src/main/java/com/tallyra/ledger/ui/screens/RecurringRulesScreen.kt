@@ -66,7 +66,7 @@ fun RecurringRulesScreen(container: AppContainer, onBack: () -> Unit) {
                 },
                 actions = {
                     IconButton(onClick = { showLogsSheet = true }) {
-                        Icon(Icons.Rounded.History, "Execution log")
+                        Icon(LedgerIcons.History, "Execution log")
                     }
                     IconButton(onClick = {
                         scope.launch {
@@ -97,10 +97,10 @@ fun RecurringRulesScreen(container: AppContainer, onBack: () -> Unit) {
                     border = BorderStroke(1.dp, LocalLedgerColors.current.cardBorder)
                 ) {
                     SettingsRowCard(
-                        title = "Check cadence (foreground only)",
-                        subtitle = "Zero background threads — evaluated when you open Coinleaf",
+                        title = "Check cadence",
+                        subtitle = "Evaluated when you open PocketLedger",
                         valueText = if (prefs.recurringCheckCadence == RecurringCheckCadence.EVERY_OPEN) "Every open" else "Once/day",
-                        leading = { Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.primary) },
+                        leading = { Icon(LedgerIcons.Schedule, null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             val next = if (prefs.recurringCheckCadence == RecurringCheckCadence.EVERY_OPEN) {
                                 RecurringCheckCadence.ONCE_PER_DAY
@@ -148,7 +148,7 @@ fun RecurringRulesScreen(container: AppContainer, onBack: () -> Unit) {
                 item {
                     EmptyStateView(
                         title = "No recurring rules yet",
-                        subtitle = "Rules live in a separate local DB so money_android.sqlite backups remain 100% compatible."
+                        subtitle = "Create a SIP or bill rule to track recurring payments."
                     )
                 }
             } else {
@@ -331,7 +331,7 @@ private fun RecurringRuleEditorSheet(
                     Text(if (existing == null) "New ${ruleType.label}" else "Edit Rule", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     if (onDelete != null) {
                         IconButton(onClick = onDelete) {
-                            Icon(Icons.Rounded.DeleteOutline, "Delete rule", tint = LocalLedgerColors.current.expense)
+                            Icon(LedgerIcons.DeleteOutline, "Delete rule", tint = LocalLedgerColors.current.expense)
                         }
                     }
                 }

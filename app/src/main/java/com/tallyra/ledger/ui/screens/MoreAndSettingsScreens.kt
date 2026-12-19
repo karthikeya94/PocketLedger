@@ -61,15 +61,7 @@ fun MoreScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Coinleaf", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(8.dp))
-                        PillTag(
-                            text = "Offline",
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
+                    Text("PocketLedger", fontWeight = FontWeight.Bold)
                 }
             )
         }
@@ -86,14 +78,14 @@ fun MoreScreen(
                     MoreFeatureTile(
                         title = "SIP & Bills",
                         subtitle = "Auto-post rules",
-                        icon = Icons.Rounded.EventRepeat,
+                        icon = LedgerIcons.EventRepeat,
                         onClick = onOpenRecurring,
                         modifier = Modifier.weight(1f)
                     )
                     MoreFeatureTile(
                         title = "Savings Goals",
                         subtitle = "SIP / FD planner",
-                        icon = Icons.Rounded.Savings,
+                        icon = LedgerIcons.Savings,
                         onClick = onOpenSavingsGoals,
                         modifier = Modifier.weight(1f)
                     )
@@ -101,8 +93,8 @@ fun MoreScreen(
                 Spacer(Modifier.height(10.dp))
                 MoreFeatureTile(
                     title = "LLM Export",
-                    subtitle = "Offline prompt builder for AI analysis",
-                    icon = Icons.Rounded.AutoAwesome,
+                    subtitle = "Prompt builder for AI analysis",
+                    icon = LedgerIcons.AutoAwesome,
                     onClick = onOpenLlmExport,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -117,13 +109,13 @@ fun MoreScreen(
                     border = BorderStroke(1.dp, colors.cardBorder)
                 ) {
                     Column {
-                        SettingsRowCard("Configuration", "Start day, colors, sorting", leading = { Icon(Icons.Rounded.Tune, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = onOpenConfiguration)
+                        SettingsRowCard("Configuration", "Start day, colors, sorting", leading = { Icon(LedgerIcons.Tune, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = onOpenConfiguration)
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        SettingsRowCard("Accounts", "Cash, bank, card balances", leading = { Icon(Icons.Rounded.AccountBalanceWallet, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = onOpenAccounts)
+                        SettingsRowCard("Accounts", "Cash, bank, card balances", leading = { Icon(LedgerIcons.AccountBalanceWallet, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = onOpenAccounts)
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        SettingsRowCard("Budgets", "Monthly category limits", leading = { Icon(Icons.Rounded.TrackChanges, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = onOpenBudgets)
+                        SettingsRowCard("Budgets", "Monthly category limits", leading = { Icon(LedgerIcons.TrackChanges, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = onOpenBudgets)
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        SettingsRowCard("Tags", "Labels for transactions", leading = { Icon(Icons.Rounded.Label, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = onOpenTags)
+                        SettingsRowCard("Tags", "Labels for transactions", leading = { Icon(LedgerIcons.Label, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = onOpenTags)
                     }
                 }
             }
@@ -140,7 +132,7 @@ fun MoreScreen(
                         SettingsRowCard(
                             title = "Theme",
                             valueText = prefs.themeMode.label,
-                            leading = { Icon(Icons.Rounded.DarkMode, null) },
+                            leading = { Icon(LedgerIcons.DarkMode, null) },
                             onClick = {
                                 val next = when (prefs.themeMode) {
                                     ThemeMode.DARK -> ThemeMode.AMOLED
@@ -154,7 +146,7 @@ fun MoreScreen(
                         SettingsRowCard(
                             title = "Number Grouping",
                             valueText = if (prefs.digitGrouping == DigitGrouping.INDIAN) "Indian" else "Intl.",
-                            leading = { Icon(Icons.Rounded.Numbers, null) },
+                            leading = { Icon(LedgerIcons.Numbers, null) },
                             onClick = {
                                 val next = if (prefs.digitGrouping == DigitGrouping.INDIAN) DigitGrouping.INTERNATIONAL else DigitGrouping.INDIAN
                                 scope.launch { container.prefsRepo.setDigitGrouping(next) }
@@ -168,7 +160,7 @@ fun MoreScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(22.dp))
+                                Icon(LedgerIcons.Palette, contentDescription = null, modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(12.dp))
                                 Text("Color Palette", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                                 Text(
@@ -245,8 +237,8 @@ fun MoreScreen(
                 ) {
                     SettingsRowCard(
                         title = "Local Backup & Restore",
-                        subtitle = "100% on-device · Money Manager SQLite compatible",
-                        leading = { Icon(Icons.Rounded.Restore, null, tint = MaterialTheme.colorScheme.primary) },
+                        subtitle = "Backup & restore Money Manager SQLite",
+                        leading = { Icon(LedgerIcons.Restore, null, tint = MaterialTheme.colorScheme.primary) },
                         trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
                         onClick = onOpenBackup
                     )
@@ -569,7 +561,7 @@ fun CategorySettingsScreen(
                                         modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
-                                            Icons.Rounded.DeleteOutline,
+                                            LedgerIcons.DeleteOutline,
                                             contentDescription = "Delete category ${pDisplay.label}"
                                         )
                                     }
@@ -612,7 +604,7 @@ fun CategorySettingsScreen(
                                                 modifier = Modifier.minimumInteractiveComponentSize()
                                             ) {
                                                 Icon(
-                                                    Icons.Rounded.DeleteOutline,
+                                                    LedgerIcons.DeleteOutline,
                                                     contentDescription = "Delete subcategory ${sd.label}",
                                                     modifier = Modifier.size(20.dp)
                                                 )
@@ -846,7 +838,7 @@ fun BudgetSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                             trailing = {
                                 MaskedAmountText(b.amount, false)
                                 IconButton(onClick = { scope.launch { container.ledgerRepo.deleteBudget(b.uid) } }) {
-                                    Icon(Icons.Rounded.DeleteOutline, "Delete budget")
+                                    Icon(LedgerIcons.DeleteOutline, "Delete budget")
                                 }
                             }
                         )
@@ -912,11 +904,11 @@ fun TagSettingsScreen(container: AppContainer, onBack: () -> Unit) {
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, LocalLedgerColors.current.cardBorder)) {
                     SettingsRowCard(
                         title = t.name,
-                        leading = { Icon(Icons.Rounded.Label, null) },
+                        leading = { Icon(LedgerIcons.Label, null) },
                         trailing = {
                             if (!t.uid.startsWith("system_")) {
                                 IconButton(onClick = { scope.launch { container.ledgerRepo.deleteTag(t.uid) } }) {
-                                    Icon(Icons.Rounded.DeleteOutline, "Delete tag")
+                                    Icon(LedgerIcons.DeleteOutline, "Delete tag")
                                 }
                             }
                         }
@@ -959,7 +951,7 @@ fun RepeatTemplatesScreen(container: AppContainer, onBack: () -> Unit) {
         if (repeats.isEmpty()) {
             EmptyStateView(
                 title = "No legacy repeat templates",
-                subtitle = "Use SIP & Bills under More for foreground automated recurring entries.",
+                subtitle = "Use SIP & Bills under More for recurring entries.",
                 modifier = Modifier.padding(padding)
             )
         } else {
@@ -1029,7 +1021,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.secondaryContainer
             ) {
                 Text(
-                    "All data stays strictly on your device. Exported files use the exact Money Manager SQLite schema (18 tables, 32 indexes, user_version 19) with zero Coinleaf-only tables mixed in.",
+                    "Exported backups use the Money Manager SQLite format.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(14.dp)
@@ -1047,14 +1039,14 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                     SettingsRowCard(
                         title = "Data Backup",
                         subtitle = "Export money_android.sqlite to device storage",
-                        leading = { Icon(Icons.Rounded.FileUpload, null, tint = MaterialTheme.colorScheme.primary) },
+                        leading = { Icon(LedgerIcons.FileUpload, null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = { exportLauncher.launch("money_android_backup.sqlite") }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsRowCard(
                         title = "Data Recovery",
                         subtitle = "Restore & validate a compatible .sqlite backup",
-                        leading = { Icon(Icons.Rounded.FileDownload, null) },
+                        leading = { Icon(LedgerIcons.FileDownload, null) },
                         onClick = { restoreLauncher.launch(arrayOf("*/*")) }
                     )
                 }

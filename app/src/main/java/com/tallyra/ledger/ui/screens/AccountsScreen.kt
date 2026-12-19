@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,7 +82,7 @@ fun AccountsScreen(
                 title = { Text("Accounts") },
                 actions = {
                     IconButton(onClick = onOpenTotalStats) {
-                        Icon(Icons.Rounded.BarChart, contentDescription = "Total Stats")
+                        Icon(LedgerIcons.BarChart, contentDescription = "Total Stats")
                     }
                     IconButton(onClick = onOpenManageAccounts) {
                         Icon(Icons.Rounded.MoreVert, contentDescription = "Manage Accounts")
@@ -186,6 +187,8 @@ fun AccountsScreen(
                 ) {
                     items(grouped, key = { it.key.uid }) { (group, items) ->
                         val isCard = group.uid == "2"
+                        val isCollapsedSingle = items.size == 1 &&
+                            items.first().account.name.trim().equals(group.name.trim(), ignoreCase = true)
                         val groupAbs = Money(items.sumOf { kotlin.math.abs(it.balance.minorUnits) })
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -194,10 +197,17 @@ fun AccountsScreen(
                         ) {
                             Column(Modifier.fillMaxWidth()) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(group.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                    Text(
+                                        group.name,
+                                        style = if (isCollapsedSingle) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     if (isCard) {
                                         Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 16.dp)) {
                                             Text("Balance Payable", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -215,25 +225,30 @@ fun AccountsScreen(
                                         )
                                     }
                                 }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                items.forEachIndexed { idx, row ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(row.account.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                                        if (isCard) {
-                                            MaskedAmountText(row.balancePayable, prefs.privacyMaskEnabled, symbol, prefs.digitGrouping, modifier = Modifier.padding(end = 16.dp))
-                                            MaskedAmountText(row.outstandingBalance, prefs.privacyMaskEnabled, symbol, prefs.digitGrouping)
-                                        } else {
-                                            MaskedAmountText(
-                                                row.balance.abs, prefs.privacyMaskEnabled, symbol, prefs.digitGrouping,
-                                                color = if (row.balance.isNegative) colors.expense else colors.income,
-                                                fontWeight = FontWeight.Medium
-                                            )
+                                if (!isCollapsedSingle) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    items.forEachIndexed { idx, row ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(row.account.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                            if (isCard) {
+                                                MaskedAmountText(row.balancePayable, prefs.privacyMaskEnabled, symbol, prefs.digitGrouping, modifier = Modifier.padding(end = 16.dp))
+                                                MaskedAmountText(row.outstandingBalance, prefs.privacyMaskEnabled, symbol, prefs.digitGrouping)
+                                            } else {
+                                                MaskedAmountText(
+                                                    row.balance.abs, prefs.privacyMaskEnabled, symbol, prefs.digitGrouping,
+                                                    color = if (row.balance.isNegative) colors.expense else colors.income,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
                                         }
+                                        if (idx < items.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                     }
-                                    if (idx < items.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
                             }
                         }
@@ -309,8 +324,9 @@ fun TotalStatsScreen(
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            val locale = LocalConfiguration.current.locales[0]
             PeriodHeaderBar(
-                label = anchorMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())),
+                label = anchorMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", locale)),
                 onPrevious = { anchorMonthIso = anchorMonth.minusMonths(1).toString() },
                 onNext = { anchorMonthIso = anchorMonth.plusMonths(1).toString() }
             )
@@ -421,7 +437,7 @@ fun AccountManageScreen(
                     SettingsRowCard(
                         title = acc.name,
                         subtitle = groupName,
-                        leading = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null) }
+                        leading = { Icon(LedgerIcons.AccountBalanceWallet, contentDescription = null) }
                     )
                 }
             }

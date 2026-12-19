@@ -15,9 +15,43 @@ data class LlmPromptResult(
     val transactionCount: Int
 )
 
+data class PromptTemplate(
+    val id: String,
+    val label: String,
+    val promptText: String
+)
+
 object LlmPromptBuilder {
 
     const val LARGE_TOKEN_THRESHOLD = 16_000
+
+    val DefaultPromptTemplates: List<PromptTemplate> = listOf(
+        PromptTemplate(
+            id = "saving_strategy",
+            label = "Saving strategy",
+            promptText = "Give me a practical saving strategy based on this period's income, expenses, and top categories. Suggest specific monthly targets."
+        ),
+        PromptTemplate(
+            id = "cut_expenses",
+            label = "Cut expenses",
+            promptText = "Identify the easiest categories and spending patterns where I can cut 15-20% without hurting essentials."
+        ),
+        PromptTemplate(
+            id = "budget_plan",
+            label = "Budget plan",
+            promptText = "Build a realistic monthly budget allocation across my existing categories using my actual spending baseline."
+        ),
+        PromptTemplate(
+            id = "subscription_audit",
+            label = "Subscription audit",
+            promptText = "Flag recurring expenses, bills, or small frequent purchases that may be leaking money and suggest what to review."
+        ),
+        PromptTemplate(
+            id = "emergency_fund",
+            label = "Emergency fund",
+            promptText = "Estimate a sensible emergency fund target from my essential monthly spending and propose a timeline to reach it."
+        )
+    )
 
     fun build(
         transactions: List<LedgerTransaction>,
@@ -199,7 +233,9 @@ object LlmPromptBuilder {
             }
         }
         if (customQuestion.isNotBlank()) {
-            sb.appendLine("4. ${customQuestion.trim()}")
+            sb.appendLine()
+            sb.appendLine("## Your Question")
+            sb.appendLine(customQuestion.trim())
         }
 
         val text = sb.toString().trim()

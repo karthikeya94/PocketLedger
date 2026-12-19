@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -16,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,7 +36,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Locale
 
 private val MonthTabs = listOf("Daily", "Calendar", "Monthly", "Total", "Note")
 
@@ -176,7 +175,7 @@ fun TransactionsScreen(
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     shape = RoundedCornerShape(18.dp)
                 ) {
-                    Icon(Icons.Rounded.NoteAdd, contentDescription = "Add note")
+                    Icon(LedgerIcons.NoteAdd, contentDescription = "Add note")
                 }
             } else {
                 FloatingActionButton(
@@ -195,11 +194,12 @@ fun TransactionsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            val locale = LocalConfiguration.current.locales[0]
             PeriodHeaderBar(
                 label = if (selectedTab == 2) {
                     currentYear.toString()
                 } else {
-                    currentMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()))
+                    currentMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", locale))
                 },
                 onPrevious = {
                     if (selectedTab == 2) currentYear-- else currentMonth = currentMonth.minusMonths(1)
@@ -213,7 +213,7 @@ fun TransactionsScreen(
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
-                        imageVector = if (prefs.privacyMaskEnabled) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        imageVector = if (prefs.privacyMaskEnabled) LedgerIcons.VisibilityOff else LedgerIcons.Visibility,
                         contentDescription = if (prefs.privacyMaskEnabled) "Show amounts" else "Hide amounts",
                         tint = if (prefs.privacyMaskEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
@@ -222,7 +222,7 @@ fun TransactionsScreen(
                     onClick = { showFavoritesSheet = true },
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    Icon(Icons.Rounded.StarBorder, contentDescription = "Favorites")
+                    Icon(LedgerIcons.StarBorder, contentDescription = "Favorites")
                 }
                 IconButton(
                     onClick = { searchExpanded = !searchExpanded },
@@ -248,7 +248,7 @@ fun TransactionsScreen(
                             }
                         }
                     ) {
-                        Icon(Icons.Rounded.FilterAlt, contentDescription = "Filter transactions")
+                        Icon(LedgerIcons.FilterAlt, contentDescription = "Filter transactions")
                     }
                 }
             }
@@ -287,7 +287,7 @@ fun TransactionsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            Icons.Rounded.NotificationsActive,
+                            LedgerIcons.NotificationsActive,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
@@ -322,7 +322,7 @@ fun TransactionsScreen(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = colors.warning, modifier = Modifier.size(20.dp))
+                        Icon(LedgerIcons.WarningAmber, contentDescription = null, tint = colors.warning, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = "Some recurring rules have missing category/account refs. Tap to fix.",
@@ -593,7 +593,7 @@ private fun DailyTabContent(
                         )
                         Spacer(Modifier.width(8.dp))
                         PillTag(
-                            text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                            text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, LocalConfiguration.current.locales[0]),
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -685,7 +685,7 @@ private fun DailyTabContent(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (tx.uid in attachedTxUids) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Image,
+                                            imageVector = LedgerIcons.Image,
                                             contentDescription = "Has attachment",
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(13.dp)
@@ -724,8 +724,9 @@ private fun CalendarTabContent(
     val colors = LocalLedgerColors.current
     val firstDayOfMonth = yearMonth.atDay(1)
     val startDow = if (weekStartDay == 1) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
+    val locale = LocalConfiguration.current.locales[0]
     val dayNames = (0..6).map { offset ->
-        startDow.plus(offset.toLong()).getDisplayName(TextStyle.SHORT, Locale.getDefault())
+        startDow.plus(offset.toLong()).getDisplayName(TextStyle.SHORT, locale)
     }
     var gridStart = firstDayOfMonth
     while (gridStart.dayOfWeek != startDow) gridStart = gridStart.minusDays(1)
@@ -832,7 +833,7 @@ private fun MonthlyTabContent(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = s.yearMonth.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                            text = s.yearMonth.month.getDisplayName(TextStyle.SHORT, LocalConfiguration.current.locales[0]),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -904,7 +905,7 @@ private fun TotalTabContent(
                 modifier = Modifier.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.EditNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(LedgerIcons.EditNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
                 Text("Budget", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 FilledTonalButton(onClick = onOpenBudgets) {
@@ -985,10 +986,10 @@ private fun NotesTabContent(
                         Text(memo.memoDate, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (memo.pinned) {
-                        Icon(Icons.Rounded.PushPin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Icon(LedgerIcons.PushPin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     }
                     IconButton(onClick = { onDeleteMemo(memo) }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete note")
+                        Icon(LedgerIcons.DeleteOutline, contentDescription = "Delete note")
                     }
                 }
             }
@@ -1109,7 +1110,7 @@ fun TransactionFilterSheet(
                                 Checkbox(checked = checked, onCheckedChange = {
                                     selAccounts = if (checked) selAccounts - acc.uid else selAccounts + acc.uid
                                 })
-                                Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null)
+                                Icon(LedgerIcons.AccountBalanceWallet, contentDescription = null)
                                 Spacer(Modifier.width(10.dp))
                                 Text(acc.name)
                             }

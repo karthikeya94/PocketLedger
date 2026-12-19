@@ -10,8 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -41,23 +39,8 @@ import com.tallyra.ledger.domain.util.CategoryEmojiMapper
 import com.tallyra.ledger.domain.util.IndianNumberFormatter
 import com.tallyra.ledger.ui.theme.LocalLedgerColors
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
-
-val ChartPalette = listOf(
-    Color(0xFFFF6B5B),
-    Color(0xFFFB923C),
-    Color(0xFFFACC15),
-    Color(0xFFEAB308),
-    Color(0xFFA3E635),
-    Color(0xFF34D399),
-    Color(0xFF38BDF8),
-    Color(0xFF818CF8),
-    Color(0xFFF472B6),
-    Color(0xFF94A3B8)
-)
 
 @Composable
 fun CategoryEmojiBadge(
@@ -249,7 +232,7 @@ fun EmptyStateView(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.Inbox,
+                imageVector = LedgerIcons.Inbox,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(30.dp)
@@ -313,7 +296,7 @@ fun ErrorBanner(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                Icons.Rounded.ErrorOutline,
+                LedgerIcons.ErrorOutline,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary
             )

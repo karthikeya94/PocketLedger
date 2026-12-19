@@ -17,8 +17,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,6 +39,7 @@ import com.tallyra.ledger.data.local.TransactionImageCompressor
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.util.CategoryEmojiMapper
 import com.tallyra.ledger.ui.components.CategoryEmojiBadge
+import com.tallyra.ledger.ui.components.LedgerIcons
 import com.tallyra.ledger.ui.theme.LocalLedgerColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -273,7 +272,7 @@ fun TransactionEditorScreen(
                             container.ledgerRepo.addFavorite(txType, parsed, selectedCategoryUid, selectedAccountUid, note)
                         }
                     }) {
-                        Icon(Icons.Rounded.StarBorder, contentDescription = "Save as favorite")
+                        Icon(LedgerIcons.StarBorder, contentDescription = "Save as favorite")
                     }
                     if (existingTxUid != null) {
                         IconButton(onClick = {
@@ -282,7 +281,7 @@ fun TransactionEditorScreen(
                                 onDone()
                             }
                         }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete transaction", tint = colors.expense)
+                            Icon(LedgerIcons.DeleteOutline, contentDescription = "Delete transaction", tint = colors.expense)
                         }
                     }
                 }
@@ -327,7 +326,7 @@ fun TransactionEditorScreen(
                         label = { Text("Date") },
                         trailingIcon = {
                             IconButton(onClick = { showDateConfirm = true }) {
-                                Icon(Icons.Rounded.CalendarToday, contentDescription = "Change date")
+                                Icon(LedgerIcons.CalendarToday, contentDescription = "Change date")
                             }
                         },
                         modifier = Modifier.fillMaxWidth().clickable { showDateConfirm = true }
@@ -412,7 +411,7 @@ fun TransactionEditorScreen(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                            imageVector = LedgerIcons.ReceiptLong,
                             contentDescription = "Receipt photo",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -474,7 +473,7 @@ fun TransactionEditorScreen(
                                 .heightIn(min = 48.dp)
                                 .semantics { contentDescription = "Capture receipt photo" }
                         ) {
-                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(LedgerIcons.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(if (activeImageBytes == null) "Camera" else "Retake", maxLines = 1)
                         }
@@ -491,7 +490,7 @@ fun TransactionEditorScreen(
                                 .heightIn(min = 48.dp)
                                 .semantics { contentDescription = "Choose receipt photo from gallery" }
                         ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(LedgerIcons.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(if (activeImageBytes == null) "Gallery" else "Replace", maxLines = 1)
                         }
@@ -507,7 +506,7 @@ fun TransactionEditorScreen(
                                     .size(48.dp)
                                     .semantics { contentDescription = "Remove attached photo" }
                             ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.expense)
+                                Icon(LedgerIcons.DeleteOutline, contentDescription = null, tint = colors.expense)
                             }
                         }
                     }

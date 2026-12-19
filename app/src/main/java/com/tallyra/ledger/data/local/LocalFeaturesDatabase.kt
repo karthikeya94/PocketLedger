@@ -225,7 +225,7 @@ interface TransactionImageDao {
 }
 
 /**
- * Isolated sidecar Room DB storing Tallyra/Coinleaf-only features (SIP/Bill rules,
+ * Isolated sidecar Room DB storing PocketLedger-only features (SIP/Bill rules,
  * execution logs, LLM export presets, savings goals, and compressed
  * transaction image BLOBs). Never merged into money_android.sqlite.
  */

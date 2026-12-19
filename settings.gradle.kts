@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Coinleaf"
+rootProject.name = "PocketLedger"
 include(":app")

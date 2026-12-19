@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +34,7 @@ import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.usecase.LlmPromptBuilder
 import com.tallyra.ledger.domain.usecase.LlmPromptResult
 import com.tallyra.ledger.ui.components.EmptyStateView
+import com.tallyra.ledger.ui.components.LedgerIcons
 import com.tallyra.ledger.ui.components.PillTag
 import com.tallyra.ledger.ui.theme.LocalLedgerColors
 import kotlinx.coroutines.launch
@@ -48,11 +50,13 @@ fun LlmExportScreen(container: AppContainer, onBack: () -> Unit) {
     val presets by container.localDb.llmExportPresetDao().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     val rules by container.recurringUseCase.observeRules().collectAsStateWithLifecycle(initialValue = emptyList())
 
-    var mode by remember { mutableStateOf(LlmExportMode.SUMMARY_ONLY) }
-    var timeline by remember { mutableStateOf(LlmTimelinePreset.THIS_MONTH) }
-    var redactNotes by remember { mutableStateOf(false) }
-    var hideAccountNames by remember { mutableStateOf(false) }
-    var customQuestion by remember { mutableStateOf("") }
+    var modeName by rememberSaveable { mutableStateOf(LlmExportMode.SUMMARY_ONLY.name) }
+    val mode = runCatching { LlmExportMode.valueOf(modeName) }.getOrDefault(LlmExportMode.SUMMARY_ONLY)
+    var timelineName by rememberSaveable { mutableStateOf(LlmTimelinePreset.THIS_MONTH.name) }
+    val timeline = runCatching { LlmTimelinePreset.valueOf(timelineName) }.getOrDefault(LlmTimelinePreset.THIS_MONTH)
+    var redactNotes by rememberSaveable { mutableStateOf(false) }
+    var hideAccountNames by rememberSaveable { mutableStateOf(false) }
+    var customQuestion by rememberSaveable { mutableStateOf("") }
     var result by remember { mutableStateOf<LlmPromptResult?>(null) }
     var isBuilding by remember { mutableStateOf(true) }
     var showSavePresetDialog by remember { mutableStateOf(false) }
@@ -116,7 +120,7 @@ fun LlmExportScreen(container: AppContainer, onBack: () -> Unit) {
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
                 actions = {
                     IconButton(onClick = { showSavePresetDialog = true }) {
-                        Icon(Icons.Rounded.BookmarkAdd, "Save preset")
+                        Icon(LedgerIcons.BookmarkAdd, "Save preset")
                     }
                 }
             )
@@ -133,14 +137,14 @@ fun LlmExportScreen(container: AppContainer, onBack: () -> Unit) {
                         items(presets, key = { it.id }) { p ->
                             AssistChip(
                                 onClick = {
-                                    runCatching { mode = LlmExportMode.valueOf(p.mode) }
-                                    runCatching { timeline = LlmTimelinePreset.valueOf(p.timelinePreset) }
+                                    runCatching { modeName = LlmExportMode.valueOf(p.mode).name }
+                                    runCatching { timelineName = LlmTimelinePreset.valueOf(p.timelinePreset).name }
                                     redactNotes = p.redactNotes
                                     hideAccountNames = p.hideAccountNames
                                     customQuestion = p.customQuestion
                                 },
                                 label = { Text(p.name) },
-                                leadingIcon = { Icon(Icons.Rounded.Bookmark, null, Modifier.size(16.dp)) }
+                                leadingIcon = { Icon(LedgerIcons.Bookmark, null, Modifier.size(16.dp)) }
                             )
                         }
                     }
@@ -152,7 +156,7 @@ fun LlmExportScreen(container: AppContainer, onBack: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(LlmExportMode.entries) { m ->
-                        FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(m.label) })
+                        FilterChip(selected = mode == m, onClick = { modeName = m.name }, label = { Text(m.label) })
                     }
                 }
             }
@@ -162,7 +166,7 @@ fun LlmExportScreen(container: AppContainer, onBack: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(LlmTimelinePreset.entries.filter { it != LlmTimelinePreset.CUSTOM }) { t ->
-                        FilterChip(selected = timeline == t, onClick = { timeline = t }, label = { Text(t.label) })
+                        FilterChip(selected = timeline == t, onClick = { timelineName = t.name }, label = { Text(t.label) })
                     }
                 }
             }
@@ -183,11 +187,38 @@ fun LlmExportScreen(container: AppContainer, onBack: () -> Unit) {
                             Text("Hide Account Names", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                             Switch(checked = hideAccountNames, onCheckedChange = { hideAccountNames = it })
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            "Quick Prompts",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(LlmPromptBuilder.DefaultPromptTemplates, key = { it.id }) { tmpl ->
+                                val isSelected = customQuestion.trim() == tmpl.promptText
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        customQuestion = if (isSelected) "" else tmpl.promptText
+                                    },
+                                    label = { Text(tmpl.label) }
+                                )
+                            }
+                        }
                         OutlinedTextField(
                             value = customQuestion,
                             onValueChange = { customQuestion = it },
-                            label = { Text("Extra question (optional)") },
-                            singleLine = true,
+                            label = { Text("Ask AI / Custom prompt (optional)") },
+                            placeholder = { Text("Pick a template above or write your own question…") },
+                            minLines = 2,
+                            maxLines = 4,
+                            trailingIcon = if (customQuestion.isNotBlank()) {
+                                {
+                                    IconButton(onClick = { customQuestion = "" }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear prompt")
+                                    }
+                                }
+                            } else null,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -224,14 +255,14 @@ fun LlmExportScreen(container: AppContainer, onBack: () -> Unit) {
                         enabled = hasPrompt,
                         onClick = {
                             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cb.setPrimaryClip(ClipData.newPlainText("Coinleaf Prompt", promptText))
+                            cb.setPrimaryClip(ClipData.newPlainText("PocketLedger Prompt", promptText))
                             scope.launch {
                                 snackbarHostState.showSnackbar("Copied (~${result?.estimatedTokens ?: 0} tokens)")
                             }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp))
+                        Icon(LedgerIcons.ContentCopy, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Copy")
                     }
@@ -252,7 +283,7 @@ fun LlmExportScreen(container: AppContainer, onBack: () -> Unit) {
                     }
                     OutlinedButton(
                         enabled = hasPrompt,
-                        onClick = { saveFileLauncher.launch("coinleaf_analysis.md") },
+                        onClick = { saveFileLauncher.launch("pocketledger_analysis.md") },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Save .md")

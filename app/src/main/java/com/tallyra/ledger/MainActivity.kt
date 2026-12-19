@@ -7,8 +7,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -21,6 +19,7 @@ import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import com.tallyra.ledger.data.prefs.AppPreferences
 import com.tallyra.ledger.domain.model.ThemeMode
+import com.tallyra.ledger.ui.components.LedgerIcons
 import com.tallyra.ledger.ui.screens.*
 import com.tallyra.ledger.ui.theme.TallyraTheme
 
@@ -31,10 +30,10 @@ private data class BottomNavTab(
 )
 
 private val bottomTabs = listOf(
-    BottomNavTab("transactions", "Trans.", Icons.Rounded.MenuBook),
-    BottomNavTab("stats", "Stats", Icons.Rounded.BarChart),
-    BottomNavTab("accounts", "Accounts", Icons.Rounded.AccountBalanceWallet),
-    BottomNavTab("more", "More", Icons.Rounded.MoreHoriz)
+    BottomNavTab("transactions", "Trans.", LedgerIcons.MenuBook),
+    BottomNavTab("stats", "Stats", LedgerIcons.BarChart),
+    BottomNavTab("accounts", "Accounts", LedgerIcons.AccountBalanceWallet),
+    BottomNavTab("more", "More", LedgerIcons.MoreHoriz)
 )
 
 class MainActivity : ComponentActivity() {

@@ -348,4 +348,114 @@ class SchemaAndReferenceDatasetTest {
         assertNull(repo.getTransactionImage(txUid))
         assertTrue(repo.attachedTxUids.first().isEmpty())
     }
+
+    @Test
+    fun `migrated pocketledger export passes validation, preserves all active rows, splits, notes, and card mapping`() = runTest {
+        val migratedFile = File("../docs/pocketledger_backup_migrated.sqlite")
+        assertTrue("Expected migrated backup at ${migratedFile.absolutePath}", migratedFile.exists())
+
+        val validation = LegacyLedgerDb.validateSqliteFile(migratedFile)
+        assertTrue("Expected Valid result, got $validation", validation is LegacyLedgerDb.ValidationResult.Valid)
+
+        legacyDb.replaceDatabaseFileAtomically(migratedFile, saveRollbackSnapshot = false)
+        val db = legacyDb.getDatabase()
+
+        val userVersion = db.rawQuery("PRAGMA user_version", null).use { c ->
+            c.moveToFirst(); c.getInt(0)
+        }
+        assertEquals(19, userVersion)
+
+        val tables = mutableSetOf<String>()
+        db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
+            null
+        ).use { c ->
+            while (c.moveToNext()) tables.add(c.getString(0))
+        }
+        assertEquals(LegacyLedgerDb.REQUIRED_TABLES, tables)
+
+        val indexCount = db.rawQuery(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'",
+            null
+        ).use { c -> c.moveToFirst(); c.getInt(0) }
+        assertEquals(32, indexCount)
+
+        val triggerCount = db.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'", null)
+            .use { c -> c.moveToFirst(); c.getInt(0) }
+        val viewCount = db.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='view'", null)
+            .use { c -> c.moveToFirst(); c.getInt(0) }
+        assertEquals(0, triggerCount)
+        assertEquals(0, viewCount)
+
+        // All 2,195 active transactions load with exact totals and zero uncategorized entries
+        val all = repo.getAllTransactions()
+        assertEquals(2195, all.size)
+        assertTrue(all.none { it.categoryUid.isBlank() })
+        val totalIncome = all.filter { it.type == TxType.INCOME }.sumOf { it.amount.minorUnits }
+        val totalExpense = all.filter { it.type == TxType.EXPENSE }.sumOf { it.amount.minorUnits }
+        assertEquals(350000L, totalIncome)
+        assertEquals(63415723L, totalExpense)
+
+        // Split rows expanded with exact category and amount
+        val split2142Tea = all.firstOrNull { it.uid == "tx-2142-split-1" }
+        val split2142Bev = all.firstOrNull { it.uid == "tx-2142-split-2" }
+        val split2150Laundry = all.firstOrNull { it.uid == "tx-2150-split-5" }
+        val split2150Snack = all.firstOrNull { it.uid == "tx-2150-split-6" }
+        assertNotNull(split2142Tea)
+        assertNotNull(split2142Bev)
+        assertNotNull(split2150Laundry)
+        assertNotNull(split2150Snack)
+        assertEquals(2000L, split2142Tea!!.amount.minorUnits)
+        assertEquals("tea", split2142Tea.categoryName)
+        assertEquals(2000L, split2142Bev!!.amount.minorUnits)
+        assertEquals("Beverages", split2142Bev.categoryName)
+        assertEquals(9900L, split2150Laundry!!.amount.minorUnits)
+        assertEquals("Laundry", split2150Laundry.categoryName)
+        assertEquals(17600L, split2150Snack!!.amount.minorUnits)
+        assertEquals("snack", split2150Snack.categoryName)
+
+        // 8 backfilled txn.note descriptions appear in ZDATA/description
+        val notes = all.map { it.description }.filter { it.isNotBlank() }
+        assertEquals(8, notes.size)
+        assertTrue(notes.contains("Xerox"))
+        assertTrue(notes.contains("pg eb"))
+        assertTrue(notes.contains("tea snack"))
+
+        // All 67 active categories including new PG Rent / rent / eb / turf
+        val categories = repo.getCategories()
+        assertEquals(67, categories.size)
+        val catNames = categories.map { it.name }.toSet()
+        assertTrue(catNames.containsAll(setOf("PG Rent", "rent", "eb", "turf")))
+
+        // Reference ASSETGROUP/ASSETS mapping ensures only Card uses group.uid == "2"
+        val groups = repo.getAssetGroups()
+        assertEquals(11, groups.size)
+        val balances = repo.getAccountBalances()
+        assertEquals(3, balances.size)
+        val accountsBal = balances.first { it.account.name == "Accounts" }
+        val cashBal = balances.first { it.account.name == "Cash" }
+        val cardBal = balances.first { it.account.name == "Card" }
+        assertEquals("1", accountsBal.group.uid)
+        assertEquals(Money.ZERO, accountsBal.balancePayable)
+        assertEquals("11", cashBal.group.uid)
+        assertEquals("2", cardBal.group.uid)
+
+        // Empty optional tables return empty collections cleanly
+        assertTrue(repo.getBudgets().isEmpty())
+        assertTrue(repo.getMemos().isEmpty())
+        assertTrue(repo.getFavorites().isEmpty())
+        assertTrue(repo.getRepeats().isEmpty())
+        assertEquals(2, repo.getTags().size)
+    }
+
+    @Test
+    fun `unmigrated hybrid pocketledger export is rejected due to missing uppercase CURRENCY`() {
+        val rawExport = File("../docs/1pocketledger_export.sqlite")
+        assertTrue("Expected source export at ${rawExport.absolutePath}", rawExport.exists())
+
+        val result = LegacyLedgerDb.validateSqliteFile(rawExport)
+        assertTrue("Expected Invalid result, got $result", result is LegacyLedgerDb.ValidationResult.Invalid)
+        val reason = (result as LegacyLedgerDb.ValidationResult.Invalid).reason
+        assertTrue("Expected CURRENCY missing in reason: $reason", reason.contains("CURRENCY"))
+    }
 }
