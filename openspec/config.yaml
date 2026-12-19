@@ -1,0 +1,22 @@
+schema: spec-driven
+context: |
+  Native Android application built with Kotlin, Jetpack Compose, Material 3,
+  Coroutines/Flow, and Room (SQLite).
+  Architecture: MVVM / Clean Architecture (ui, domain, data layers),
+  Hilt or manual DI, Gradle Kotlin DSL (version catalog in libs.versions.toml).
+  Target/Min SDK: minSdk 26, targetSdk 35+, compileSdk 35+.
+
+rules:
+  proposal:
+    - Keep scope focused on one user journey or data domain per change.
+    - Explicitly list any SQLite/Room schema migrations or pre-populated DB assets.
+  specs:
+    - Use GIVEN/WHEN/THEN scenarios covering offline, empty, loading, and error states.
+    - Reference exact screen routes, UI components, and entity/column names.
+  design:
+    - Document Compose state hoisting, navigation routes, and Room DAOs/entities.
+    - Specify Room Migration strategies, indices, and pre-populated DB handling (createFromAsset / createFromFile).
+    - Include accessibility (contentDescription, touch targets) and configuration-change survival.
+  tasks:
+    - Group tasks into Data/DB, Domain/Repository, Compose UI, and Tests (unit + instrumentation).
+    - Include schema/migration verification and screenshot-level UI checks where applicable.

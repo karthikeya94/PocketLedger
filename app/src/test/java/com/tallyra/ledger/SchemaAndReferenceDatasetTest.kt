@@ -1,0 +1,206 @@
+package com.tallyra.ledger
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.tallyra.ledger.data.legacy.*
+import com.tallyra.ledger.data.local.LocalFeaturesDatabase
+import com.tallyra.ledger.data.prefs.UserPreferencesRepository
+import com.tallyra.ledger.data.repository.LedgerRepository
+import com.tallyra.ledger.domain.model.*
+import com.tallyra.ledger.domain.usecase.EvaluateRecurringRulesUseCase
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.time.LocalDate
+import java.time.YearMonth
+
+@RunWith(RobolectricTestRunner::class)
+class SchemaAndReferenceDatasetTest {
+
+    private lateinit var context: Context
+    private lateinit var legacyDb: LegacyLedgerDb
+    private lateinit var localDb: LocalFeaturesDatabase
+    private lateinit var repo: LedgerRepository
+    private lateinit var recurringUseCase: EvaluateRecurringRulesUseCase
+
+    @Before
+    fun setup() {
+        context = ApplicationProvider.getApplicationContext()
+        context.getDatabasePath(LegacyLedgerDb.DB_FILE_NAME).delete()
+        legacyDb = LegacyLedgerDb(context)
+        localDb = Room.inMemoryDatabaseBuilder(context, LocalFeaturesDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val txDao = TransactionDao(legacyDb)
+        val catDao = CategoryDao(legacyDb)
+        val accDao = AccountDao(legacyDb)
+        repo = LedgerRepository(
+            legacyDb = legacyDb,
+            transactionDao = txDao,
+            categoryDao = catDao,
+            accountDao = accDao,
+            configDao = ConfigDao(legacyDb),
+            memoDao = MemoDao(legacyDb),
+            budgetDao = BudgetDao(legacyDb),
+            tagDao = TagDao(legacyDb),
+            favoriteDao = FavoriteDao(legacyDb),
+            repeatDao = RepeatDao(legacyDb),
+            photoDao = PhotoDao(legacyDb)
+        )
+        recurringUseCase = EvaluateRecurringRulesUseCase(
+            ruleDao = localDb.recurringRuleDao(),
+            logDao = localDb.recurringExecutionLogDao(),
+            transactionDao = txDao,
+            categoryDao = catDao,
+            accountDao = accDao,
+            prefsRepo = UserPreferencesRepository(context)
+        )
+    }
+
+    @After
+    fun tearDown() {
+        legacyDb.close()
+        localDb.close()
+    }
+
+    @Test
+    fun `empty initialized db matches exact reference schema with zero room_master_table`() {
+        val db = legacyDb.getDatabase()
+        val userVersion = db.rawQuery("PRAGMA user_version", null).use { c ->
+            c.moveToFirst(); c.getInt(0)
+        }
+        assertEquals(19, userVersion)
+
+        val tables = mutableSetOf<String>()
+        db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'", null).use { c ->
+            while (c.moveToNext()) tables.add(c.getString(0))
+        }
+        assertEquals(LegacyLedgerDb.REQUIRED_TABLES, tables)
+        assertFalse(tables.contains("room_master_table"))
+        assertFalse(tables.contains("recurring_rule"))
+
+        val indexCount = db.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'", null).use { c ->
+            c.moveToFirst(); c.getInt(0)
+        }
+        assertEquals(32, indexCount)
+    }
+
+    @Test
+    fun `reference dataset loads exact 2126 rows and matches verified Nov 2025 stats and balances`() = runTest {
+        val refFile = File("../docs/ref/money_android.sqlite")
+        if (!refFile.exists()) return@runTest
+        legacyDb.replaceDatabaseFileAtomically(refFile, saveRollbackSnapshot = false)
+
+        val all = repo.getAllTransactions()
+        assertEquals(2126, all.size)
+
+        // Zero-amount row AID=2092 loads cleanly
+        val zeroRow = all.firstOrNull { it.aid == 2092L }
+        assertNotNull(zeroRow)
+        assertEquals(Money.ZERO, zeroRow!!.amount)
+
+        // Nov 2025 exact check
+        val nov2025 = repo.getTransactionsForMonth(YearMonth.of(2025, 11), 1)
+        val novExp = nov2025.filter { it.type == TxType.EXPENSE }.sumOf { it.amount.minorUnits }
+        assertEquals(743200L, novExp)
+
+        val slices = repo.computeStats(nov2025, TxType.EXPENSE)
+        assertEquals(5, slices.size)
+        assertEquals(629700L, slices[0].amount.minorUnits) // Other
+        assertEquals(39000L, slices[1].amount.minorUnits)  // Health
+        assertEquals(35800L, slices[2].amount.minorUnits)  // Transport
+        assertEquals(32700L, slices[3].amount.minorUnits)  // Apparel
+        assertEquals(6000L, slices[4].amount.minorUnits)   // Beauty
+
+        // Account balances across full SQLite
+        val balances = repo.getAccountBalances().associateBy { it.account.uid }
+        assertEquals(-5798600L, balances["11"]!!.balance.minorUnits)  // Cash
+        assertEquals(-52850265L, balances["1"]!!.balance.minorUnits)  // Accounts
+
+        // Verify ZCATEGORY.NAME remains untouched (plain text subcategories)
+        val lunch = repo.getCategories().first { it.uid == "18" }
+        assertEquals("Lunch", lunch.name)
+    }
+
+    @Test
+    fun `recurring scheduler handles auto-post, confirmation checkbox, idempotency, catch-up and undo`() = runTest {
+        val sipRule = RecurringRule(
+            uid = "sip-1",
+            title = "Nifty 50 SIP",
+            ruleType = RecurringRuleType.SIP,
+            amount = Money.fromDouble(5000.0),
+            dayOfMonth = 5,
+            categoryUid = "17", // Other
+            accountUid = "1",   // Accounts
+            requireConfirmation = false,
+            startDate = LocalDate.of(2026, 12, 1),
+            nextDueDate = LocalDate.of(2026, 12, 5)
+        )
+        val billConfirmRule = RecurringRule(
+            uid = "bill-1",
+            title = "Electricity",
+            ruleType = RecurringRuleType.BILL,
+            amount = Money.fromDouble(650.0),
+            dayOfMonth = 5,
+            categoryUid = "11", // Household
+            accountUid = "1",
+            requireConfirmation = true,
+            startDate = LocalDate.of(2026, 12, 1),
+            nextDueDate = LocalDate.of(2026, 12, 5)
+        )
+        val missingRefRule = RecurringRule(
+            uid = "bad-1",
+            title = "Deleted Cat Bill",
+            ruleType = RecurringRuleType.BILL,
+            amount = Money.fromDouble(100.0),
+            dayOfMonth = 5,
+            categoryUid = "nonexistent-uid",
+            accountUid = "1",
+            requireConfirmation = false,
+            startDate = LocalDate.of(2026, 12, 1),
+            nextDueDate = LocalDate.of(2026, 12, 5)
+        )
+
+        recurringUseCase.saveRule(sipRule)
+        recurringUseCase.saveRule(billConfirmRule)
+        recurringUseCase.saveRule(missingRefRule)
+
+        // Opened late on Dec 8 -> SIP catches up dated Dec 5; Electricity queues for confirmation; bad-1 logs failure
+        val run1 = recurringUseCase.evaluateDue(today = LocalDate.of(2026, 12, 8), forceIgnoreCadence = true)
+        assertEquals(1, run1.postedCount)
+        assertEquals(500000L, run1.postedAmount.minorUnits)
+        assertEquals(1, run1.pendingConfirmations.size)
+        assertEquals("bill-1", run1.pendingConfirmations.first().rule.uid)
+        assertEquals(1, run1.failedCount)
+
+        // Reopen same day -> zero duplicate posts
+        val run2 = recurringUseCase.evaluateDue(today = LocalDate.of(2026, 12, 8), forceIgnoreCadence = true)
+        assertEquals(0, run2.postedCount)
+
+        // Confirm variable bill with adjusted amount
+        recurringUseCase.confirmAndPost(run1.pendingConfirmations.first(), Money.fromDouble(840.0), "Dec EB")
+        val allTxs = repo.getAllTransactions()
+        assertEquals(2, allTxs.size)
+        assertTrue(allTxs.any { it.amount == Money.fromDouble(5000.0) && it.date == LocalDate.of(2026, 12, 5) })
+        assertTrue(allTxs.any { it.amount == Money.fromDouble(840.0) && it.date == LocalDate.of(2026, 12, 5) })
+
+        // Undo auto-posted SIP
+        recurringUseCase.undoPosted(run1.postedTxUids)
+        assertEquals(1, repo.getAllTransactions().size)
+    }
+
+    @Test
+    fun `backup validation rejects corrupt non-sqlite files`() {
+        val junk = File(context.cacheDir, "corrupt.sqlite").apply { writeText("not a database") }
+        val res = LegacyLedgerDb.validateSqliteFile(junk)
+        assertTrue(res is LegacyLedgerDb.ValidationResult.Invalid)
+        junk.delete()
+    }
+}
