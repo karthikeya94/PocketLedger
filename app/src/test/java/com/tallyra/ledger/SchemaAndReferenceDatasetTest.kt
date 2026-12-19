@@ -197,6 +197,74 @@ class SchemaAndReferenceDatasetTest {
     }
 
     @Test
+    fun `category update preserves emoji, reassigns parent, keeps transaction links, and cascade soft-deletes`() = runTest {
+        val parentA = repo.addCategory("Food", type = 1, parentUid = "0")
+        val parentB = repo.addCategory("Lifestyle", type = 1, parentUid = "0")
+        val sub = repo.addCategory("Coffee", type = 1, parentUid = parentA)
+
+        // Link a transaction to the subcategory
+        val txUid = repo.saveTransaction(
+            existingUid = null,
+            type = TxType.EXPENSE,
+            amount = Money.fromDouble(150.0),
+            date = LocalDate.of(2026, 12, 10),
+            categoryUid = sub,
+            accountUid = "1",
+            note = "Latte"
+        )
+
+        // Backdate C_UTIME and set isSynced=1 to confirm update refreshes both
+        val db = legacyDb.getDatabase()
+        db.execSQL("UPDATE ZCATEGORY SET C_UTIME = 1000, isSynced = 1 WHERE uid = ?", arrayOf(sub))
+
+        // Rename with inline emoji and reassign parent from Food -> Lifestyle
+        repo.updateCategory(sub, "☕ Espresso", parentB)
+
+        val updated = repo.getCategories().first { it.uid == sub }
+        assertEquals("☕ Espresso", updated.name)
+        assertEquals(parentB, updated.parentUid)
+        assertEquals(2, updated.status)
+
+        db.rawQuery("SELECT C_UTIME, isSynced FROM ZCATEGORY WHERE uid = ?", arrayOf(sub)).use { c ->
+            assertTrue(c.moveToFirst())
+            assertTrue(c.getLong(0) > 1000L)
+            assertEquals(0, c.getInt(1))
+        }
+
+        // Rename parent while keeping it root
+        repo.updateCategory(parentB, "🌿 Lifestyle", "0")
+        val updatedParent = repo.getCategories().first { it.uid == parentB }
+        assertEquals("🌿 Lifestyle", updatedParent.name)
+        assertEquals("0", updatedParent.parentUid)
+        assertEquals(0, updatedParent.status)
+
+        // Self-parent guard promotes/keeps category as root
+        repo.updateCategory(parentA, "Dining", parentA)
+        val selfGuarded = repo.getCategories().first { it.uid == parentA }
+        assertEquals("0", selfGuarded.parentUid)
+        assertEquals(0, selfGuarded.status)
+
+        // Historical transaction join still resolves updated category and parent names
+        val tx = repo.getTransactionByUid(txUid)
+        assertNotNull(tx)
+        assertEquals(sub, tx!!.categoryUid)
+        assertEquals("☕ Espresso", tx.categoryName)
+        assertEquals(parentB, tx.parentCategoryUid)
+        assertEquals("🌿 Lifestyle", tx.parentCategoryName)
+        assertEquals(1, repo.countTransactionsForCategory(sub))
+
+        // Cascade soft-delete parentB marks both parentB and child sub as deleted without orphans
+        repo.deleteCategoryCascade(parentB)
+        val remaining = repo.getCategories().map { it.uid }.toSet()
+        assertFalse(remaining.contains(parentB))
+        assertFalse(remaining.contains(sub))
+        assertTrue(remaining.contains(parentA))
+
+        // Soft-deleted historical rows still resolve via LEFT JOIN
+        assertNotNull(repo.getTransactionByUid(txUid))
+    }
+
+    @Test
     fun `backup validation rejects corrupt non-sqlite files`() {
         val junk = File(context.cacheDir, "corrupt.sqlite").apply { writeText("not a database") }
         val res = LegacyLedgerDb.validateSqliteFile(junk)

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Tallyra"
+rootProject.name = "Coinleaf"
 include(":app")

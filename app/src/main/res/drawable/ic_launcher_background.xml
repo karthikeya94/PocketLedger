@@ -4,18 +4,18 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Deep obsidian ledger base -->
+    <!-- Deep forest-slate base -->
     <path
-        android:fillColor="#0D1117"
+        android:fillColor="#0D1F1B"
         android:pathData="M0,0h108v108h-108z" />
-    <!-- Subtle diagonal slate depth -->
+    <!-- Subtle diagonal emerald depth plane -->
     <path
-        android:fillColor="#151B24"
-        android:pathData="M0,0L108,0L108,58L0,108Z" />
-    <!-- Soft geometric ring halo behind mark -->
+        android:fillColor="#14322A"
+        android:pathData="M0,0L108,0L108,60L0,108Z" />
+    <!-- Soft outer ring halo -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,18 A36,36 0 1,1 53.99,18 Z"
+        android:pathData="M54,16 A38,38 0 1,1 53.99,16 Z"
         android:strokeWidth="1.2"
-        android:strokeColor="#222C3A" />
+        android:strokeColor="#1F4A3E" />
 </vector>

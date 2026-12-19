@@ -8,13 +8,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -51,7 +54,7 @@ fun MoreScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Tallyra", fontWeight = FontWeight.Bold)
+                        Text("Coinleaf", fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(8.dp))
                         PillTag(
                             text = "Offline",
@@ -334,15 +337,33 @@ fun CategorySettingsScreen(
     val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = emptySet())
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
     var useSub by remember { mutableStateOf(true) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(true) }
+    var addDialogParentUid by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingCategory by remember { mutableStateOf<Category?>(null) }
+    var pendingDelete by remember { mutableStateOf<Category?>(null) }
+    var pendingDeleteTxCount by remember { mutableIntStateOf(0) }
+    var pendingDeleteChildCount by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(changesTick, categoryType) {
+        isLoading = true
         categories = container.ledgerRepo.getCategories().filter { it.type == categoryType }
         useSub = container.ledgerRepo.getConfig().useSubCategory
+        isLoading = false
     }
 
-    val parents = categories.filter { it.isParent }
-    val subsByParent = categories.filter { !it.isParent }.groupBy { it.parentUid }
+    val parents = remember(categories) { categories.filter { it.isParent } }
+    val subsByParent = remember(categories) { categories.filter { !it.isParent }.groupBy { it.parentUid } }
+
+    fun requestDelete(category: Category) {
+        scope.launch {
+            val childSubs = if (category.isParent) subsByParent[category.uid].orEmpty() else emptyList()
+            val txCount = container.ledgerRepo.countTransactionsForCategory(category.uid) +
+                childSubs.sumOf { container.ledgerRepo.countTransactionsForCategory(it.uid) }
+            pendingDeleteChildCount = childSubs.size
+            pendingDeleteTxCount = txCount
+            pendingDelete = category
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -352,71 +373,164 @@ fun CategorySettingsScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 },
                 actions = {
-                    IconButton(onClick = { showAddDialog = true }) {
+                    IconButton(onClick = { addDialogParentUid = "0" }) {
                         Icon(Icons.Rounded.Add, "Add category")
                     }
                 }
             )
         }
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, LocalLedgerColors.current.cardBorder)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+        if (isLoading) {
+            LoadingView(modifier = Modifier.padding(padding))
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, LocalLedgerColors.current.cardBorder)
                     ) {
-                        Text("Subcategory", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = useSub,
-                            onCheckedChange = { enabled ->
-                                scope.launch { container.ledgerRepo.setConfigKey("use_sub_category", if (enabled) "1" else "0") }
-                            }
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Subcategory", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = useSub,
+                                onCheckedChange = { enabled ->
+                                    scope.launch { container.ledgerRepo.setConfigKey("use_sub_category", if (enabled) "1" else "0") }
+                                }
+                            )
+                        }
                     }
                 }
-            }
-            items(parents, key = { it.uid }) { parent ->
-                val subs = subsByParent[parent.uid].orEmpty()
-                val pDisplay = CategoryEmojiMapper.resolve(parent.name, isIncome = categoryType == 0)
-                val subPreview = if (subs.isNotEmpty() && useSub) {
-                    subs.joinToString(", ") { sub ->
-                        val sd = CategoryEmojiMapper.resolve(sub.name, parent.name, categoryType == 0)
-                        "${sd.emoji} ${sd.label}"
+                if (parents.isEmpty()) {
+                    item {
+                        EmptyStateView(
+                            title = "No categories yet",
+                            subtitle = "Add a ${if (categoryType == 0) "income" else "expense"} category to start organizing entries.",
+                            actionLabel = "Add category",
+                            onAction = { addDialogParentUid = "0" }
+                        )
                     }
-                } else null
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, LocalLedgerColors.current.cardBorder)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CategoryEmojiBadge(parent.name, isIncome = categoryType == 0, size = 40.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = if (subs.isNotEmpty()) "${pDisplay.label} (${subs.size})" else pDisplay.label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (!subPreview.isNullOrBlank()) {
-                                Spacer(Modifier.height(3.dp))
-                                Text(subPreview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    items(parents, key = { it.uid }) { parent ->
+                        val subs = subsByParent[parent.uid].orEmpty()
+                        val pDisplay = CategoryEmojiMapper.resolve(parent.name, isIncome = categoryType == 0)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, LocalLedgerColors.current.cardBorder)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { editingCategory = parent }
+                                        .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CategoryEmojiBadge(parent.name, isIncome = categoryType == 0, size = 40.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (subs.isNotEmpty()) "${pDisplay.label} (${subs.size})" else pDisplay.label,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Tap to edit",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (useSub) {
+                                        IconButton(
+                                            onClick = { addDialogParentUid = parent.uid },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Add,
+                                                contentDescription = "Add subcategory under ${pDisplay.label}"
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { editingCategory = parent },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Edit,
+                                            contentDescription = "Edit category ${pDisplay.label}"
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { requestDelete(parent) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Delete category ${pDisplay.label}"
+                                        )
+                                    }
+                                }
+                                if (useSub && subs.isNotEmpty()) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    subs.forEachIndexed { idx, sub ->
+                                        val sd = CategoryEmojiMapper.resolve(sub.name, parent.name, categoryType == 0)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { editingCategory = sub }
+                                                .padding(start = 32.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            CategoryEmojiBadge(
+                                                sub.name,
+                                                parent.name,
+                                                isIncome = categoryType == 0,
+                                                size = 32.dp
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                text = sd.label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            IconButton(
+                                                onClick = { editingCategory = sub },
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Edit,
+                                                    contentDescription = "Edit subcategory ${sd.label}",
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { requestDelete(sub) },
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete subcategory ${sd.label}",
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        if (idx < subs.lastIndex) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 32.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        }
-                        IconButton(onClick = { scope.launch { container.ledgerRepo.deleteCategory(parent.uid) } }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete category")
                         }
                     }
                 }
@@ -424,32 +538,179 @@ fun CategorySettingsScreen(
         }
     }
 
-    if (showAddDialog) {
-        var name by remember { mutableStateOf("") }
-        var parentUid by remember { mutableStateOf("0") }
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("New Category") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name (emoji optional)") }, singleLine = true)
-                    Text("Parent (leave Root for top-level)", style = MaterialTheme.typography.labelSmall)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = parentUid == "0", onClick = { parentUid = "0" })
-                        Text("Root category")
-                    }
+    addDialogParentUid?.let { initialParent ->
+        CategoryEditorDialog(
+            title = if (initialParent == "0") "New Category" else "New Subcategory",
+            confirmLabel = "Add",
+            initialName = "",
+            initialParentUid = initialParent,
+            parentOptions = parents,
+            allowParentChange = useSub,
+            parentLockNote = null,
+            onDismiss = { addDialogParentUid = null },
+            onSave = { name, chosenParent ->
+                scope.launch {
+                    container.ledgerRepo.addCategory(name, categoryType, chosenParent)
+                    addDialogParentUid = null
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    if (name.isNotBlank()) {
-                        scope.launch { container.ledgerRepo.addCategory(name, categoryType, parentUid); showAddDialog = false }
-                    }
-                }) { Text("Add") }
-            },
-            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancel") } }
+            }
         )
     }
+
+    editingCategory?.let { target ->
+        val hasChildren = target.isParent && subsByParent[target.uid].orEmpty().isNotEmpty()
+        val parentOptions = parents.filter { it.uid != target.uid }
+        CategoryEditorDialog(
+            title = if (target.isParent) "Edit Category" else "Edit Subcategory",
+            confirmLabel = "Save",
+            initialName = target.name,
+            initialParentUid = if (target.isParent) "0" else target.parentUid,
+            parentOptions = parentOptions,
+            allowParentChange = useSub && !hasChildren,
+            parentLockNote = if (hasChildren) "This category has subcategories, so it must stay a top-level category." else null,
+            onDismiss = { editingCategory = null },
+            onSave = { name, chosenParent ->
+                scope.launch {
+                    container.ledgerRepo.updateCategory(target.uid, name, chosenParent)
+                    editingCategory = null
+                }
+            }
+        )
+    }
+
+    pendingDelete?.let { target ->
+        val label = CategoryEmojiMapper.resolve(target.name, isIncome = categoryType == 0).label
+        val details = buildString {
+            append("Delete \"$label\"? It will be hidden from pickers while keeping historical reports intact.")
+            if (pendingDeleteChildCount > 0) {
+                append("\n\nThis will also hide $pendingDeleteChildCount subcategor${if (pendingDeleteChildCount == 1) "y" else "ies"}.")
+            }
+            if (pendingDeleteTxCount > 0) {
+                append("\n\nAffected active transactions: $pendingDeleteTxCount.")
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete Category?") },
+            text = { Text(details) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = LocalLedgerColors.current.expense),
+                    onClick = {
+                        scope.launch {
+                            if (target.isParent) {
+                                container.ledgerRepo.deleteCategoryCascade(target.uid)
+                            } else {
+                                container.ledgerRepo.deleteCategory(target.uid)
+                            }
+                            pendingDelete = null
+                        }
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun CategoryEditorDialog(
+    title: String,
+    confirmLabel: String,
+    initialName: String,
+    initialParentUid: String,
+    parentOptions: List<Category>,
+    allowParentChange: Boolean,
+    parentLockNote: String?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, parentUid: String) -> Unit
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    var selectedParentUid by remember(initialParentUid) { mutableStateOf(initialParentUid) }
+    var showValidationError by remember { mutableStateOf(false) }
+
+    val isBlank = name.trim().isEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        if (showValidationError && it.trim().isNotEmpty()) showValidationError = false
+                    },
+                    label = { Text("Name (emoji optional)") },
+                    isError = showValidationError && isBlank,
+                    supportingText = if (showValidationError && isBlank) {
+                        { Text("Category name cannot be empty") }
+                    } else null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (parentLockNote != null) {
+                    Text(
+                        text = parentLockNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if (allowParentChange) {
+                    Text("Parent category", style = MaterialTheme.typography.labelMedium)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedParentUid = "0" }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selectedParentUid == "0",
+                                onClick = { selectedParentUid = "0" }
+                            )
+                            Text("Root category (top-level)")
+                        }
+                        parentOptions.forEach { parent ->
+                            val pLabel = CategoryEmojiMapper.resolve(parent.name, isIncome = parent.isIncome).label
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedParentUid = parent.uid }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = selectedParentUid == parent.uid,
+                                    onClick = { selectedParentUid = parent.uid }
+                                )
+                                Text(pLabel)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isBlank,
+                onClick = {
+                    if (isBlank) {
+                        showValidationError = true
+                    } else {
+                        onSave(name.trim(), selectedParentUid)
+                    }
+                }
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -672,7 +933,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.secondaryContainer
             ) {
                 Text(
-                    "All data stays strictly on your device. Exported files use the exact Money Manager SQLite schema (18 tables, 32 indexes, user_version 19) with zero Tallyra-only tables mixed in.",
+                    "All data stays strictly on your device. Exported files use the exact Money Manager SQLite schema (18 tables, 32 indexes, user_version 19) with zero Coinleaf-only tables mixed in.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(14.dp)

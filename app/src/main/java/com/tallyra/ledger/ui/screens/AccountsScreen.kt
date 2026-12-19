@@ -37,13 +37,31 @@ fun AccountsScreen(
     val colors = LocalLedgerColors.current
 
     var balances by remember { mutableStateOf<List<AccountBalance>>(emptyList()) }
+    var currentMonthIncome by remember { mutableStateOf(Money.ZERO) }
+    var currentMonthExpense by remember { mutableStateOf(Money.ZERO) }
+    var currentMonthLabel by remember {
+        mutableStateOf(YearMonth.now().format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())))
+    }
     var symbol by remember { mutableStateOf("₹") }
     var isLoading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var retryTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(changesTick) {
+    LaunchedEffect(changesTick, retryTick) {
         isLoading = true
-        symbol = container.ledgerRepo.getMainCurrency().symbol
-        balances = container.ledgerRepo.getAccountBalances()
+        errorMsg = null
+        runCatching {
+            val nowMonth = YearMonth.now()
+            val cfg = container.ledgerRepo.getConfig()
+            symbol = container.ledgerRepo.getMainCurrency().symbol
+            balances = container.ledgerRepo.getAccountBalances()
+            val monthTxs = container.ledgerRepo.getTransactionsForMonth(nowMonth, cfg.startDay)
+            currentMonthLabel = nowMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()))
+            currentMonthIncome = Money(monthTxs.filter { it.type == TxType.INCOME }.sumOf { it.amount.minorUnits })
+            currentMonthExpense = Money(monthTxs.filter { it.type == TxType.EXPENSE }.sumOf { it.amount.minorUnits })
+        }.onFailure {
+            errorMsg = it.message ?: "Failed to load accounts."
+        }
         isLoading = false
     }
 
@@ -81,6 +99,76 @@ fun AccountsScreen(
                 grouping = prefs.digitGrouping,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
             )
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, colors.cardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(
+                        text = "This Month · $currentMonthLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "Income",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            MaskedAmountText(
+                                money = currentMonthIncome,
+                                masked = prefs.privacyMaskEnabled,
+                                symbol = symbol,
+                                grouping = prefs.digitGrouping,
+                                color = colors.income,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        VerticalDivider(
+                            modifier = Modifier.height(34.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "Expense",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            MaskedAmountText(
+                                money = currentMonthExpense,
+                                masked = prefs.privacyMaskEnabled,
+                                symbol = symbol,
+                                grouping = prefs.digitGrouping,
+                                color = colors.expense,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            errorMsg?.let { ErrorBanner(it, onRetry = { retryTick++ }) }
 
             if (isLoading) {
                 LoadingView()

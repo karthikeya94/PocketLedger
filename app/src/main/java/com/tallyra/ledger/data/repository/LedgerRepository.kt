@@ -263,8 +263,12 @@ class LedgerRepository(
         withContext(Dispatchers.IO) { categoryDao.insert(name, type, parentUid) }
     suspend fun renameCategory(uid: String, name: String) =
         withContext(Dispatchers.IO) { categoryDao.updateName(uid, name) }
+    suspend fun updateCategory(uid: String, name: String, parentUid: String) =
+        withContext(Dispatchers.IO) { categoryDao.updateCategory(uid, name, parentUid) }
     suspend fun deleteCategory(uid: String) =
         withContext(Dispatchers.IO) { categoryDao.softDelete(uid) }
+    suspend fun deleteCategoryCascade(uid: String) =
+        withContext(Dispatchers.IO) { categoryDao.softDeleteWithChildren(uid) }
     suspend fun reorderCategories(orderedUids: List<String>) =
         withContext(Dispatchers.IO) { categoryDao.updateOrder(orderedUids) }
     suspend fun countTransactionsForCategory(uid: String): Int =

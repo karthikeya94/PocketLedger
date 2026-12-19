@@ -224,7 +224,7 @@ fun LlmExportScreen(container: AppContainer, onBack: () -> Unit) {
                         enabled = hasPrompt,
                         onClick = {
                             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cb.setPrimaryClip(ClipData.newPlainText("Tallyra Prompt", promptText))
+                            cb.setPrimaryClip(ClipData.newPlainText("Coinleaf Prompt", promptText))
                             scope.launch {
                                 snackbarHostState.showSnackbar("Copied (~${result?.estimatedTokens ?: 0} tokens)")
                             }
@@ -252,7 +252,7 @@ fun LlmExportScreen(container: AppContainer, onBack: () -> Unit) {
                     }
                     OutlinedButton(
                         enabled = hasPrompt,
-                        onClick = { saveFileLauncher.launch("tallyra_analysis.md") },
+                        onClick = { saveFileLauncher.launch("coinleaf_analysis.md") },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Save .md")

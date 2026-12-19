@@ -350,6 +350,20 @@ class CategoryDao(private val legacyDb: LegacyLedgerDb) {
         legacyDb.notifyChanged("ZCATEGORY")
     }
 
+    fun updateCategory(uid: String, name: String, parentUid: String) {
+        val normalizedParent = parentUid.trim().ifBlank { "0" }.let { if (it == uid) "0" else it }
+        val db = legacyDb.getDatabase()
+        val values = ContentValues().apply {
+            put("NAME", name.trim())
+            put("pUid", normalizedParent)
+            put("STATUS", if (normalizedParent == "0") 0 else 2)
+            put("C_UTIME", System.currentTimeMillis())
+            put("isSynced", 0)
+        }
+        db.update("ZCATEGORY", values, "uid = ?", arrayOf(uid))
+        legacyDb.notifyChanged("ZCATEGORY")
+    }
+
     fun updateOrder(orderedUids: List<String>) {
         val db = legacyDb.getDatabase()
         db.beginTransaction()
@@ -376,6 +390,24 @@ class CategoryDao(private val legacyDb: LegacyLedgerDb) {
             put("isSynced", 0)
         }
         db.update("ZCATEGORY", v, "uid = ?", arrayOf(uid))
+        legacyDb.notifyChanged("ZCATEGORY")
+    }
+
+    fun softDeleteWithChildren(uid: String) {
+        val db = legacyDb.getDatabase()
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            val v = ContentValues().apply {
+                put("C_IS_DEL", 1)
+                put("C_UTIME", now)
+                put("isSynced", 0)
+            }
+            db.update("ZCATEGORY", v, "uid = ? OR pUid = ?", arrayOf(uid, uid))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
         legacyDb.notifyChanged("ZCATEGORY")
     }
 }

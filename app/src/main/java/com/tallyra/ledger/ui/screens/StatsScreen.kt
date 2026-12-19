@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,42 +45,60 @@ fun StatsScreen(container: AppContainer) {
     val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = emptySet())
     val colors = LocalLedgerColors.current
 
-    var periodMode by remember { mutableStateOf(StatsPeriod.MONTHLY) }
+    var periodModeName by rememberSaveable { mutableStateOf(StatsPeriod.MONTHLY.name) }
+    val periodMode = remember(periodModeName) {
+        StatsPeriod.entries.firstOrNull { it.name == periodModeName } ?: StatsPeriod.MONTHLY
+    }
     var periodMenuOpen by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(1) } // 0 Income, 1 Expenses
-    var anchorMonth by remember { mutableStateOf(YearMonth.now()) }
-    var anchorDate by remember { mutableStateOf(LocalDate.now()) }
-    var customStart by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1)) }
-    var customEnd by remember { mutableStateOf(LocalDate.now()) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(1) } // 0 Income, 1 Expenses
+    var anchorMonthIso by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
+    var anchorDateIso by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var customStartIso by rememberSaveable { mutableStateOf(LocalDate.now().withDayOfMonth(1).toString()) }
+    var customEndIso by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var showCustomDialog by remember { mutableStateOf(false) }
 
+    val anchorMonth = remember(anchorMonthIso) { YearMonth.parse(anchorMonthIso) }
+    val anchorDate = remember(anchorDateIso) { LocalDate.parse(anchorDateIso) }
+    val customStart = remember(customStartIso) { LocalDate.parse(customStartIso) }
+    val customEnd = remember(customEndIso) { LocalDate.parse(customEndIso) }
+
+    var weekStartDay by remember { mutableIntStateOf(0) }
     var slices by remember { mutableStateOf<List<StatsSlice>>(emptyList()) }
     var totalIncome by remember { mutableStateOf(Money.ZERO) }
     var totalExpense by remember { mutableStateOf(Money.ZERO) }
     var symbol by remember { mutableStateOf("₹") }
     var isLoading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var retryTick by remember { mutableIntStateOf(0) }
     var drillDownSlice by remember { mutableStateOf<StatsSlice?>(null) }
 
-    LaunchedEffect(periodMode, anchorMonth, anchorDate, customStart, customEnd, selectedTab, changesTick) {
+    LaunchedEffect(periodMode, anchorMonth, anchorDate, customStart, customEnd, selectedTab, changesTick, retryTick) {
         isLoading = true
-        val cfg = container.ledgerRepo.getConfig()
-        symbol = container.ledgerRepo.getMainCurrency().symbol
-        val (start, end) = when (periodMode) {
-            StatsPeriod.WEEKLY -> BillingPeriodCalculator.weekRange(anchorDate, cfg.weekStartDay)
-            StatsPeriod.MONTHLY -> BillingPeriodCalculator.monthRange(anchorMonth, cfg.startDay)
-            StatsPeriod.ANNUALLY -> BillingPeriodCalculator.yearRange(anchorMonth.year, cfg.startDay)
-            StatsPeriod.PERIOD -> customStart to customEnd
+        errorMsg = null
+        runCatching {
+            val cfg = container.ledgerRepo.getConfig()
+            weekStartDay = cfg.weekStartDay
+            symbol = container.ledgerRepo.getMainCurrency().symbol
+            val (start, end) = when (periodMode) {
+                StatsPeriod.WEEKLY -> BillingPeriodCalculator.weekRange(anchorDate, cfg.weekStartDay)
+                StatsPeriod.MONTHLY -> BillingPeriodCalculator.monthRange(anchorMonth, cfg.startDay)
+                StatsPeriod.ANNUALLY -> BillingPeriodCalculator.yearRange(anchorMonth.year, cfg.startDay)
+                StatsPeriod.PERIOD -> customStart to customEnd
+            }
+            val txs = container.ledgerRepo.getTransactionsInRange(start, end)
+            totalIncome = Money(txs.filter { it.type == TxType.INCOME }.sumOf { it.amount.minorUnits })
+            totalExpense = Money(txs.filter { it.type == TxType.EXPENSE }.sumOf { it.amount.minorUnits })
+            slices = container.ledgerRepo.computeStats(txs, if (selectedTab == 0) TxType.INCOME else TxType.EXPENSE)
+        }.onFailure {
+            errorMsg = it.message ?: "Failed to load statistics."
+            slices = emptyList()
         }
-        val txs = container.ledgerRepo.getTransactionsInRange(start, end)
-        totalIncome = Money(txs.filter { it.type == TxType.INCOME }.sumOf { it.amount.minorUnits })
-        totalExpense = Money(txs.filter { it.type == TxType.EXPENSE }.sumOf { it.amount.minorUnits })
-        slices = container.ledgerRepo.computeStats(txs, if (selectedTab == 0) TxType.INCOME else TxType.EXPENSE)
         isLoading = false
     }
 
     val headerLabel = when (periodMode) {
         StatsPeriod.WEEKLY -> {
-            val (s, e) = BillingPeriodCalculator.weekRange(anchorDate, 0)
+            val (s, e) = BillingPeriodCalculator.weekRange(anchorDate, weekStartDay)
             "${s.format(DateTimeFormatter.ofPattern("dd MMM"))} - ${e.format(DateTimeFormatter.ofPattern("dd MMM"))}"
         }
         StatsPeriod.MONTHLY -> anchorMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()))
@@ -87,77 +106,82 @@ fun StatsScreen(container: AppContainer) {
         StatsPeriod.PERIOD -> "$customStart ~ $customEnd"
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(top = 4.dp)) {
-        PeriodHeaderBar(
-            label = headerLabel,
-            onPrevious = {
-                when (periodMode) {
-                    StatsPeriod.WEEKLY -> anchorDate = anchorDate.minusWeeks(1)
-                    StatsPeriod.MONTHLY -> anchorMonth = anchorMonth.minusMonths(1)
-                    StatsPeriod.ANNUALLY -> anchorMonth = anchorMonth.minusYears(1)
-                    StatsPeriod.PERIOD -> showCustomDialog = true
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    ) { innerPadding ->
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            PeriodHeaderBar(
+                label = headerLabel,
+                onPrevious = {
+                    when (periodMode) {
+                        StatsPeriod.WEEKLY -> anchorDateIso = anchorDate.minusWeeks(1).toString()
+                        StatsPeriod.MONTHLY -> anchorMonthIso = anchorMonth.minusMonths(1).toString()
+                        StatsPeriod.ANNUALLY -> anchorMonthIso = anchorMonth.minusYears(1).toString()
+                        StatsPeriod.PERIOD -> showCustomDialog = true
+                    }
+                },
+                onNext = {
+                    when (periodMode) {
+                        StatsPeriod.WEEKLY -> anchorDateIso = anchorDate.plusWeeks(1).toString()
+                        StatsPeriod.MONTHLY -> anchorMonthIso = anchorMonth.plusMonths(1).toString()
+                        StatsPeriod.ANNUALLY -> anchorMonthIso = anchorMonth.plusYears(1).toString()
+                        StatsPeriod.PERIOD -> showCustomDialog = true
+                    }
                 }
-            },
-            onNext = {
-                when (periodMode) {
-                    StatsPeriod.WEEKLY -> anchorDate = anchorDate.plusWeeks(1)
-                    StatsPeriod.MONTHLY -> anchorMonth = anchorMonth.plusMonths(1)
-                    StatsPeriod.ANNUALLY -> anchorMonth = anchorMonth.plusYears(1)
-                    StatsPeriod.PERIOD -> showCustomDialog = true
-                }
-            }
-        ) {
-            Box {
-                OutlinedButton(
-                    onClick = { periodMenuOpen = true },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(periodMode.label, style = MaterialTheme.typography.labelMedium)
-                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Select period")
-                }
-                DropdownMenu(expanded = periodMenuOpen, onDismissRequest = { periodMenuOpen = false }) {
-                    StatsPeriod.entries.forEach { mode ->
-                        DropdownMenuItem(
-                            text = { Text(mode.label) },
-                            onClick = {
-                                periodMenuOpen = false
-                                periodMode = mode
-                                if (mode == StatsPeriod.PERIOD) showCustomDialog = true
-                            }
-                        )
+            ) {
+                Box {
+                    OutlinedButton(
+                        onClick = { periodMenuOpen = true },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(periodMode.label, style = MaterialTheme.typography.labelMedium)
+                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Select period")
+                    }
+                    DropdownMenu(expanded = periodMenuOpen, onDismissRequest = { periodMenuOpen = false }) {
+                        StatsPeriod.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = { Text(mode.label) },
+                                onClick = {
+                                    periodMenuOpen = false
+                                    periodModeName = mode.name
+                                    if (mode == StatsPeriod.PERIOD) showCustomDialog = true
+                                }
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        SecondaryTabRow(selectedTabIndex = selectedTab) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = {
-                    val v = if (prefs.privacyMaskEnabled) "••••" else IndianNumberFormatter.format(totalIncome, symbol, prefs.digitGrouping)
-                    Text("Income  $v", maxLines = 1)
-                }
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = {
-                    val v = if (prefs.privacyMaskEnabled) "••••" else IndianNumberFormatter.format(totalExpense, symbol, prefs.digitGrouping)
-                    Text("Expenses  $v", maxLines = 1)
-                }
-            )
-        }
+            SecondaryTabRow(selectedTabIndex = selectedTab) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = {
+                        val v = if (prefs.privacyMaskEnabled) "••••" else IndianNumberFormatter.format(totalIncome, symbol, prefs.digitGrouping)
+                        Text("Income  $v", maxLines = 1)
+                    }
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = {
+                        val v = if (prefs.privacyMaskEnabled) "••••" else IndianNumberFormatter.format(totalExpense, symbol, prefs.digitGrouping)
+                        Text("Expenses  $v", maxLines = 1)
+                    }
+                )
+            }
 
-        if (isLoading) {
-            LoadingView()
-        } else if (slices.isEmpty()) {
-            EmptyStateView(
-                title = "No data available",
-                subtitle = "No ${if (selectedTab == 0) "income" else "expense"} records found for this period."
-            )
-        } else {
+            errorMsg?.let { ErrorBanner(it, onRetry = { retryTick++ }) }
+
+            if (isLoading) {
+                LoadingView()
+            } else if (slices.isEmpty() && errorMsg == null) {
+                EmptyStateView(
+                    title = "No data available",
+                    subtitle = "No ${if (selectedTab == 0) "income" else "expense"} records found for this period."
+                )
+            } else if (slices.isNotEmpty()) {
             val activeTotal = if (selectedTab == 0) totalIncome else totalExpense
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
@@ -258,12 +282,16 @@ fun StatsScreen(container: AppContainer) {
                     runCatching {
                         val s = LocalDate.parse(sTxt.trim())
                         val e = LocalDate.parse(eTxt.trim())
-                        if (!e.isBefore(s)) { customStart = s; customEnd = e }
+                        if (!e.isBefore(s)) {
+                            customStartIso = s.toString()
+                            customEndIso = e.toString()
+                        }
                     }
                     showCustomDialog = false
                 }) { Text("Apply") }
             },
             dismissButton = { TextButton(onClick = { showCustomDialog = false }) { Text("Cancel") } }
         )
+    }
     }
 }

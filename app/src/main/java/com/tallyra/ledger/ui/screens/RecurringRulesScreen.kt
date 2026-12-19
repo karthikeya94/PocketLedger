@@ -98,7 +98,7 @@ fun RecurringRulesScreen(container: AppContainer, onBack: () -> Unit) {
                 ) {
                     SettingsRowCard(
                         title = "Check cadence (foreground only)",
-                        subtitle = "Zero background threads — evaluated when you open Tallyra",
+                        subtitle = "Zero background threads — evaluated when you open Coinleaf",
                         valueText = if (prefs.recurringCheckCadence == RecurringCheckCadence.EVERY_OPEN) "Every open" else "Once/day",
                         leading = { Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
