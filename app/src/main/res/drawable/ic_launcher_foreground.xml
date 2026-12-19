@@ -4,41 +4,30 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Coinleaf open golden-ivory coin rim (stays inside 66dp safe zone) -->
+    <!-- Option B: Coin & Trend Ring (stays strictly inside 66dp safe zone: 21..87) -->
+    <!-- Outer geometric coin ring with crisp open break at top-right -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M57,30 A24,24 0 1,0 78,56"
-        android:strokeWidth="5"
+        android:pathData="M61,30 A25,25 0 1,0 78.5,58.5"
+        android:strokeWidth="4.5"
         android:strokeLineCap="round"
-        android:strokeColor="#F4EFE6" />
+        android:strokeColor="#E6F4F1" />
 
-    <!-- Subtle warm gold accent bead at bottom-left of coin arc -->
-    <path
-        android:fillColor="#E5B96B"
-        android:pathData="M34.5,69.5 A3.2,3.2 0 1,1 34.49,69.5 Z" />
-
-    <!-- Coinleaf main emerald botanical leaf rising diagonally toward top-right -->
-    <path
-        android:fillColor="#34D399"
-        android:pathData="M43,65 C42,49 52,36 74,34 C72,56 59,66 43,65 Z" />
-
-    <!-- Shaded lower-right half of leaf for crisp depth -->
-    <path
-        android:fillColor="#10B981"
-        android:pathData="M43,65 C55,53 65,43 74,34 C72,56 59,66 43,65 Z" />
-
-    <!-- Leaf stem & central vein highlight -->
+    <!-- Rising compound-growth curve sweeping diagonally across the coin interior -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M39,69 C49,59 58,50 67,41"
-        android:strokeWidth="2.4"
+        android:pathData="M37,65 C45,63 50,51 56,52 C62,53 66,43 72,37"
+        android:strokeWidth="4"
         android:strokeLineCap="round"
-        android:strokeColor="#0D1F1B" />
-    <!-- Delicate side vein accent -->
+        android:strokeColor="#10B981" />
+
+    <!-- Soft emerald glow ring behind milestone dot -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M54,54 L54,46 M54,54 L62,54"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round"
-        android:strokeColor="#0D1F1B" />
+        android:fillColor="#33FBBF24"
+        android:pathData="M73,30.5 A6.5,6.5 0 1,1 72.99,30.5 Z" />
+
+    <!-- Gold goal milestone dot at curve peak -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M73,32.8 A4.2,4.2 0 1,1 72.99,32.8 Z" />
 </vector>

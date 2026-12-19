@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightStatusBars = isLight
                 controller.isAppearanceLightNavigationBars = isLight
             }
-            TallyraTheme(themeMode = prefs.themeMode) {
+            TallyraTheme(themeMode = prefs.themeMode, colorPalette = prefs.colorPalette) {
                 TallyraAppRoot(container)
             }
         }
@@ -143,6 +143,7 @@ private fun TallyraAppRoot(container: AppContainer) {
                     onOpenConfiguration = { navController.navigate("configuration") },
                     onOpenAccounts = { navController.navigate("accounts_manage") },
                     onOpenRecurring = { navController.navigate("recurring_rules") },
+                    onOpenSavingsGoals = { navController.navigate("savings_goals") },
                     onOpenLlmExport = { navController.navigate("llm_export") },
                     onOpenBackup = { navController.navigate("backup") },
                     onOpenBudgets = { navController.navigate("budgets") },
@@ -202,6 +203,9 @@ private fun TallyraAppRoot(container: AppContainer) {
             }
             composable("recurring_rules") {
                 RecurringRulesScreen(container = container, onBack = { navController.popBackStack() })
+            }
+            composable("savings_goals") {
+                SavingsGoalsScreen(container = container, onBack = { navController.popBackStack() })
             }
             composable("llm_export") {
                 LlmExportScreen(container = container, onBack = { navController.popBackStack() })

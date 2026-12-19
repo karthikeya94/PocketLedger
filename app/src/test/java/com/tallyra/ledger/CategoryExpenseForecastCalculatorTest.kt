@@ -61,11 +61,100 @@ class CategoryExpenseForecastCalculatorTest {
 
         assertTrue(result.isCurrentOrFuture)
         assertEquals("2026-12", result.periodKey)
-        assertEquals(100000L, result.totalPredicted.minorUnits)
+        // Pace-blended between 1000.00 WMA and ~408.00 elapsed pace, well below naive 10x spike
+        assertTrue("Expected pace-blended prediction between 750 and 1000, got ${result.totalPredicted.minorUnits}",
+            result.totalPredicted.minorUnits in 75000L..100000L)
         assertEquals(25000L, result.totalActual.minorUnits)
         assertFalse(result.isLowData)
         assertEquals(95, result.byCategory["food"]!!.confidencePct)
         assertNull(result.byCategory["salary"])
+    }
+
+    @Test
+    fun `outlier damping prevents one-off spike from distorting forecast`() {
+        // 5 steady months around 10,000 + 1 extreme spike of 50,000
+        val amounts = listOf(10000.0, 10200.0, 9800.0, 50000.0, 10100.0, 9900.0)
+        val txs = amounts.mapIndexed { idx, amt ->
+            val ym = YearMonth.of(2026, 12).minusMonths((6 - idx).toLong())
+            tx(ym.atDay(10), "groceries", amt)
+        }
+        val result = CategoryExpenseForecastCalculator.compute(
+            periodType = ForecastPeriodType.MONTHLY,
+            anchorDate = LocalDate.of(2026, 12, 19),
+            anchorMonth = YearMonth.of(2026, 12),
+            startDay = 1,
+            weekStartDay = 0,
+            transactions = txs,
+            today = LocalDate.of(2026, 12, 19)
+        )
+        val predictedRupees = result.byCategory["groceries"]!!.predicted.toDouble()
+        assertTrue("Spike should be damped near 10,000, got $predictedRupees", predictedRupees < 12000.0)
+        assertTrue("Confidence should remain solid after damping, got ${result.byCategory["groceries"]!!.confidencePct}",
+            result.byCategory["groceries"]!!.confidencePct >= 70)
+    }
+
+    @Test
+    fun `fixed recurring rule floor applies in monthly mode`() {
+        val txs = listOf(tx(LocalDate.of(2026, 11, 10), "sip", 2000.0))
+        val result = CategoryExpenseForecastCalculator.compute(
+            periodType = ForecastPeriodType.MONTHLY,
+            anchorDate = LocalDate.of(2026, 12, 19),
+            anchorMonth = YearMonth.of(2026, 12),
+            startDay = 1,
+            weekStartDay = 0,
+            transactions = txs,
+            today = LocalDate.of(2026, 12, 19),
+            fixedCommitmentsByParentCategory = mapOf("sip" to 500000L) // Rs 5,000 fixed SIP
+        )
+        assertEquals(500000L, result.byCategory["sip"]!!.predicted.minorUnits)
+    }
+
+    @Test
+    fun `minTransactions gate blocks forecast when history is sparse`() {
+        val txs = (1..18).map { i ->
+            tx(LocalDate.of(2026, 11, i.coerceAtMost(28)), "food", 200.0)
+        }
+        val result = CategoryExpenseForecastCalculator.compute(
+            periodType = ForecastPeriodType.MONTHLY,
+            anchorDate = LocalDate.of(2026, 12, 19),
+            anchorMonth = YearMonth.of(2026, 12),
+            startDay = 1,
+            weekStartDay = 0,
+            transactions = txs,
+            today = LocalDate.of(2026, 12, 19),
+            minTransactions = 30
+        )
+        assertFalse(result.meetsMinTransactions)
+        assertEquals(18, result.expenseTxCount)
+        assertEquals(30, result.minTransactionsRequired)
+        assertTrue(result.byCategory.isEmpty())
+    }
+
+    @Test
+    fun `highConfidenceOnly filter keeps only 90 percent or higher categories`() {
+        // Steady category ("rent"): 6 identical months -> 95% confidence
+        val steady = (1..6).map { off ->
+            tx(YearMonth.of(2026, 12).minusMonths(off.toLong()).atDay(1), "rent", 10000.0)
+        }
+        // Volatile category ("misc"): wild swings -> well below 90%
+        val volatileAmounts = listOf(100.0, 5000.0, 200.0, 4000.0, 50.0, 3000.0)
+        val volatile = volatileAmounts.mapIndexed { idx, amt ->
+            tx(YearMonth.of(2026, 12).minusMonths((6 - idx).toLong()).atDay(5), "misc", amt)
+        }
+        val result = CategoryExpenseForecastCalculator.compute(
+            periodType = ForecastPeriodType.MONTHLY,
+            anchorDate = LocalDate.of(2026, 12, 19),
+            anchorMonth = YearMonth.of(2026, 12),
+            startDay = 1,
+            weekStartDay = 0,
+            transactions = steady + volatile,
+            today = LocalDate.of(2026, 12, 19),
+            highConfidenceOnly = true
+        )
+        assertTrue(result.byCategory.containsKey("rent"))
+        assertFalse(result.byCategory.containsKey("misc"))
+        assertEquals(1, result.filteredOutCount)
+        assertTrue(result.overallConfidencePct >= 90)
     }
 
     @Test

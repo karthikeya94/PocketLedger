@@ -126,6 +126,50 @@ data class TransactionImageEntity(
     }
 }
 
+@Entity(
+    tableName = "savings_goal",
+    indices = [
+        Index(value = ["uid"], unique = true),
+        Index(value = ["goalType"])
+    ]
+)
+data class SavingsGoalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val uid: String,
+    val name: String,
+    val goalType: String, // HOME | BIKE | EMERGENCY | FD | SIP | CUSTOM
+    val emoji: String,
+    val targetMinor: Long,
+    val initialSavedMinor: Long,
+    val contributionMinor: Long,
+    val frequency: String, // DAILY | WEEKLY | MONTHLY | QUARTERLY | YEARLY
+    val annualRatePct: Double,
+    val isCompound: Boolean,
+    val linkedCategoryUid: String?,
+    val linkedAccountUid: String?,
+    val startDate: String, // YYYY-MM-DD
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)
+
+@Dao
+interface SavingsGoalDao {
+    @Query("SELECT * FROM savings_goal ORDER BY updatedAtMs DESC")
+    fun observeAll(): Flow<List<SavingsGoalEntity>>
+
+    @Query("SELECT * FROM savings_goal ORDER BY updatedAtMs DESC")
+    suspend fun getAll(): List<SavingsGoalEntity>
+
+    @Query("SELECT * FROM savings_goal WHERE uid = :uid LIMIT 1")
+    suspend fun getByUid(uid: String): SavingsGoalEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: SavingsGoalEntity): Long
+
+    @Query("DELETE FROM savings_goal WHERE uid = :uid")
+    suspend fun deleteByUid(uid: String)
+}
+
 @Dao
 interface RecurringRuleDao {
     @Query("SELECT * FROM recurring_rule ORDER BY ruleType ASC, dayOfMonth ASC, title ASC")
@@ -225,9 +269,10 @@ interface TransactionImageDao {
         RecurringExecutionLogEntity::class,
         LlmExportPresetEntity::class,
         CategoryExpenseForecastEntity::class,
-        TransactionImageEntity::class
+        TransactionImageEntity::class,
+        SavingsGoalEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class LocalFeaturesDatabase : RoomDatabase() {
@@ -236,6 +281,7 @@ abstract class LocalFeaturesDatabase : RoomDatabase() {
     abstract fun llmExportPresetDao(): LlmExportPresetDao
     abstract fun categoryExpenseForecastDao(): CategoryExpenseForecastDao
     abstract fun transactionImageDao(): TransactionImageDao
+    abstract fun savingsGoalDao(): SavingsGoalDao
 
     companion object {
         const val DB_NAME = "pocket_ledger_local.db"
@@ -280,13 +326,46 @@ abstract class LocalFeaturesDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `savings_goal` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `uid` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `goalType` TEXT NOT NULL,
+                        `emoji` TEXT NOT NULL,
+                        `targetMinor` INTEGER NOT NULL,
+                        `initialSavedMinor` INTEGER NOT NULL,
+                        `contributionMinor` INTEGER NOT NULL,
+                        `frequency` TEXT NOT NULL,
+                        `annualRatePct` REAL NOT NULL,
+                        `isCompound` INTEGER NOT NULL,
+                        `linkedCategoryUid` TEXT,
+                        `linkedAccountUid` TEXT,
+                        `startDate` TEXT NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_savings_goal_uid` ON `savings_goal` (`uid`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_savings_goal_goalType` ON `savings_goal` (`goalType`)"
+                )
+            }
+        }
+
         fun create(context: Context): LocalFeaturesDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 LocalFeaturesDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

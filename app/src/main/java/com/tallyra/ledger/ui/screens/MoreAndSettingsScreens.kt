@@ -4,11 +4,15 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -20,6 +24,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,6 +47,7 @@ fun MoreScreen(
     onOpenConfiguration: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenRecurring: () -> Unit,
+    onOpenSavingsGoals: () -> Unit,
     onOpenLlmExport: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenBudgets: () -> Unit,
@@ -73,9 +80,9 @@ fun MoreScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Text("Automation & AI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Automation, Goals & AI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     MoreFeatureTile(
                         title = "SIP & Bills",
                         subtitle = "Auto-post rules",
@@ -84,13 +91,21 @@ fun MoreScreen(
                         modifier = Modifier.weight(1f)
                     )
                     MoreFeatureTile(
-                        title = "LLM Export",
-                        subtitle = "Prompt builder",
-                        icon = Icons.Rounded.AutoAwesome,
-                        onClick = onOpenLlmExport,
+                        title = "Savings Goals",
+                        subtitle = "SIP / FD planner",
+                        icon = Icons.Rounded.Savings,
+                        onClick = onOpenSavingsGoals,
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Spacer(Modifier.height(10.dp))
+                MoreFeatureTile(
+                    title = "LLM Export",
+                    subtitle = "Offline prompt builder for AI analysis",
+                    icon = Icons.Rounded.AutoAwesome,
+                    onClick = onOpenLlmExport,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             item {
@@ -145,6 +160,77 @@ fun MoreScreen(
                                 scope.launch { container.prefsRepo.setDigitGrouping(next) }
                             }
                         )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Text("Color Palette", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                Text(
+                                    prefs.colorPalette.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AppColorPalette.entries.forEach { palette ->
+                                    val selected = palette == prefs.colorPalette
+                                    val swatchColor = Color(palette.previewHex)
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                scope.launch { container.prefsRepo.setColorPalette(palette) }
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(swatchColor)
+                                                .then(
+                                                    if (selected) {
+                                                        Modifier.border(
+                                                            width = 2.5.dp,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            shape = CircleShape
+                                                        )
+                                                    } else Modifier
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (selected) {
+                                                Icon(
+                                                    Icons.Rounded.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = Color(0xFF0A1420),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            palette.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -215,7 +301,9 @@ fun ConfigurationScreen(
 ) {
     val scope = rememberCoroutineScope()
     val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
+    val prefs by container.prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = AppPreferences())
     var config by remember { mutableStateOf(LedgerConfig()) }
+    var minTxMenuOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(changesTick) {
         config = container.ledgerRepo.getConfig()
@@ -315,6 +403,75 @@ fun ConfigurationScreen(
                             "Income-Expenses Color",
                             valueText = if (config.moneyColorSet == 0) "Set. A" else "Set. B",
                             onClick = { scope.launch { container.ledgerRepo.setConfigKey("money_color", if (config.moneyColorSet == 0) "1" else "0") } }
+                        )
+                    }
+                }
+            }
+            item {
+                SectionHeader("Expense Forecast")
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, LocalLedgerColors.current.cardBorder)
+                ) {
+                    Column {
+                        SettingsRowCard(
+                            title = "Expense Forecast",
+                            subtitle = "Show predictions on Stats (Expenses tab)",
+                            trailing = {
+                                Switch(
+                                    checked = prefs.expenseForecastEnabled,
+                                    onCheckedChange = { enabled ->
+                                        scope.launch { container.prefsRepo.setExpenseForecastEnabled(enabled) }
+                                    }
+                                )
+                            },
+                            onClick = {
+                                scope.launch {
+                                    container.prefsRepo.setExpenseForecastEnabled(!prefs.expenseForecastEnabled)
+                                }
+                            }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Box {
+                            SettingsRowCard(
+                                title = "Minimum transactions",
+                                subtitle = "Required across lookback window before predicting",
+                                valueText = "${prefs.expenseForecastMinTx}",
+                                onClick = { minTxMenuOpen = true }
+                            )
+                            DropdownMenu(
+                                expanded = minTxMenuOpen,
+                                onDismissRequest = { minTxMenuOpen = false }
+                            ) {
+                                ForecastSettings.MIN_TX_OPTIONS.forEach { count ->
+                                    DropdownMenuItem(
+                                        text = { Text("$count transactions") },
+                                        onClick = {
+                                            minTxMenuOpen = false
+                                            scope.launch { container.prefsRepo.setExpenseForecastMinTx(count) }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        SettingsRowCard(
+                            title = "High confidence only (≥ 90%)",
+                            subtitle = "Hide volatile categories below 90% measured confidence",
+                            trailing = {
+                                Switch(
+                                    checked = prefs.expenseForecastHighConfOnly,
+                                    onCheckedChange = { enabled ->
+                                        scope.launch { container.prefsRepo.setExpenseForecastHighConfOnly(enabled) }
+                                    }
+                                )
+                            },
+                            onClick = {
+                                scope.launch {
+                                    container.prefsRepo.setExpenseForecastHighConfOnly(!prefs.expenseForecastHighConfOnly)
+                                }
+                            }
                         )
                     }
                 }

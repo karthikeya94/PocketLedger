@@ -89,7 +89,7 @@ fun StatsScreen(container: AppContainer) {
     var forecastError by remember { mutableStateOf<String?>(null) }
 
     val forecastPeriodType = periodMode.toForecastPeriodType()
-    val showForecast = selectedTab == 1 && forecastPeriodType != null
+    val showForecast = selectedTab == 1 && forecastPeriodType != null && prefs.expenseForecastEnabled
 
     LaunchedEffect(periodMode, anchorMonth, anchorDate, customStart, customEnd, selectedTab, changesTick, retryTick) {
         if (changesTick.version < 0L) return@LaunchedEffect
@@ -120,7 +120,16 @@ fun StatsScreen(container: AppContainer) {
     }
 
     // Separate non-blocking forecast load so actual stats & DonutPieChart never block or fail with it
-    LaunchedEffect(showForecast, forecastPeriodType, anchorMonth, anchorDate, changesTick, retryTick) {
+    LaunchedEffect(
+        showForecast,
+        forecastPeriodType,
+        anchorMonth,
+        anchorDate,
+        prefs.expenseForecastMinTx,
+        prefs.expenseForecastHighConfOnly,
+        changesTick,
+        retryTick
+    ) {
         if (changesTick.version < 0L) return@LaunchedEffect
         if (!showForecast) {
             forecast = null
@@ -137,7 +146,9 @@ fun StatsScreen(container: AppContainer) {
                 anchorDate = anchorDate,
                 anchorMonth = anchorMonth,
                 startDay = cfg.startDay,
-                weekStartDay = cfg.weekStartDay
+                weekStartDay = cfg.weekStartDay,
+                minTransactions = prefs.expenseForecastMinTx,
+                highConfidenceOnly = prefs.expenseForecastHighConfOnly
             )
         } catch (ce: CancellationException) {
             throw ce
@@ -281,7 +292,7 @@ fun StatsScreen(container: AppContainer) {
                         }
                     }
                     itemsIndexed(slices, key = { _, s -> s.categoryUid }) { idx, slice ->
-                        val chipColor = ChartPalette[idx % ChartPalette.size]
+                        val chipColor = colors.chartPalette[idx % colors.chartPalette.size]
                         val display = CategoryEmojiMapper.resolve(slice.categoryName, isIncome = selectedTab == 0)
                         val catForecast = if (showForecast) forecast?.byCategory?.get(slice.categoryUid) else null
                         Surface(
@@ -442,21 +453,28 @@ private fun ExpenseForecastSummaryCard(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
-                if (forecast != null) {
+                if (forecast != null && forecast.meetsMinTransactions) {
                     val confBg = when {
+                        forecast.highConfidenceOnly && forecast.byCategory.isEmpty() -> MaterialTheme.colorScheme.surfaceContainerHighest
                         forecast.isLowData -> MaterialTheme.colorScheme.surfaceContainerHighest
                         forecast.overallConfidencePct >= 70 -> colors.positive.copy(alpha = 0.18f)
                         forecast.overallConfidencePct >= 40 -> colors.warning.copy(alpha = 0.18f)
                         else -> MaterialTheme.colorScheme.surfaceContainerHighest
                     }
                     val confFg = when {
+                        forecast.highConfidenceOnly && forecast.byCategory.isEmpty() -> MaterialTheme.colorScheme.onSurfaceVariant
                         forecast.isLowData -> MaterialTheme.colorScheme.onSurfaceVariant
                         forecast.overallConfidencePct >= 70 -> colors.positive
                         forecast.overallConfidencePct >= 40 -> colors.warning
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
+                    val badgeText = when {
+                        forecast.highConfidenceOnly && forecast.byCategory.isEmpty() -> "No 90%+ data"
+                        forecast.isLowData -> "Low data · 10%"
+                        else -> "${forecast.overallConfidencePct}% conf."
+                    }
                     PillTag(
-                        text = if (forecast.isLowData) "Low data · 10%" else "${forecast.overallConfidencePct}% conf.",
+                        text = badgeText,
                         containerColor = confBg,
                         contentColor = confFg
                     )
@@ -475,7 +493,36 @@ private fun ExpenseForecastSummaryCard(
                         color = colors.warning
                     )
                 }
+                forecast != null && !forecast.meetsMinTransactions -> {
+                    Text(
+                        text = "${forecast.expenseTxCount} / ${forecast.minTransactionsRequired} transactions needed for forecast",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LinearProgressIndicator(
+                        progress = {
+                            if (forecast.minTransactionsRequired > 0) {
+                                (forecast.expenseTxCount.toFloat() / forecast.minTransactionsRequired.toFloat()).coerceIn(0f, 1f)
+                            } else 0f
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                forecast != null && forecast.highConfidenceOnly && forecast.byCategory.isEmpty() -> {
+                    Text(
+                        text = "Showing high-confidence (90%+) forecasts only. No categories meet that threshold for this period yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 forecast != null -> {
+                    if (forecast.highConfidenceOnly && forecast.filteredOutCount > 0) {
+                        Text(
+                            text = "Showing high-confidence (90%+) forecasts only (${forecast.filteredOutCount} hidden)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (forecast.isCurrentOrFuture) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

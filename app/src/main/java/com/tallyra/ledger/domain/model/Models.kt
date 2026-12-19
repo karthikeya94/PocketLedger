@@ -87,6 +87,71 @@ enum class DigitGrouping(val label: String) {
     INTERNATIONAL("International (225,184.30)")
 }
 
+enum class AppColorPalette(val label: String, val previewHex: Long) {
+    EMERALD("Emerald", 0xFF10B981),
+    OCEAN("Ocean", 0xFF38BDF8),
+    VIOLET("Violet", 0xFFA78BFA),
+    SLATE("Slate", 0xFF2DD4BF),
+    AMBER("Amber", 0xFFF59E0B),
+    SUNSET("Sunset", 0xFFFF6B5B)
+}
+
+enum class GoalFrequency(val label: String, val periodsPerYear: Int) {
+    DAILY("Daily", 365),
+    WEEKLY("Weekly", 52),
+    MONTHLY("Monthly", 12),
+    QUARTERLY("Quarterly", 4),
+    YEARLY("Yearly", 1);
+
+    companion object {
+        fun fromStorage(raw: String?): GoalFrequency =
+            entries.firstOrNull { it.name == raw } ?: MONTHLY
+    }
+}
+
+enum class SavingsGoalType(val label: String, val defaultEmoji: String) {
+    HOME("Home", "🏠"),
+    BIKE("Bike", "🏍️"),
+    EMERGENCY("Emergency Fund", "🛡️"),
+    FD("Fixed Deposit", "🏦"),
+    SIP("SIP Investment", "📈"),
+    CUSTOM("Custom", "🎯");
+
+    companion object {
+        fun fromStorage(raw: String?): SavingsGoalType =
+            entries.firstOrNull { it.name == raw } ?: CUSTOM
+    }
+}
+
+data class SavingsGoal(
+    val id: Long = 0,
+    val uid: String,
+    val name: String,
+    val goalType: SavingsGoalType,
+    val emoji: String,
+    val target: Money,
+    val initialSaved: Money,
+    val contribution: Money,
+    val frequency: GoalFrequency,
+    val annualRatePct: Double,
+    val isCompound: Boolean = true,
+    val linkedCategoryUid: String? = null,
+    val linkedAccountUid: String? = null,
+    val startDate: LocalDate,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+data class ForecastSettings(
+    val enabled: Boolean = false,
+    val minTransactions: Int = 30,
+    val highConfidenceOnly: Boolean = false
+) {
+    companion object {
+        val MIN_TX_OPTIONS = listOf(10, 20, 30, 50, 100)
+    }
+}
+
 data class CurrencyInfo(
     val uid: String,
     val name: String,

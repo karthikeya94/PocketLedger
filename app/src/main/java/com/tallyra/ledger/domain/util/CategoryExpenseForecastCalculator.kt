@@ -5,8 +5,10 @@ import com.tallyra.ledger.domain.model.Money
 import com.tallyra.ledger.domain.model.TxType
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -35,16 +37,21 @@ data class PeriodForecastResult(
     val totalActual: Money,
     val overallConfidencePct: Int,
     val isLowData: Boolean,
-    val byCategory: Map<String, CategoryForecastItem>
+    val byCategory: Map<String, CategoryForecastItem>,
+    val expenseTxCount: Int = 0,
+    val minTransactionsRequired: Int = 0,
+    val meetsMinTransactions: Boolean = true,
+    val highConfidenceOnly: Boolean = false,
+    val filteredOutCount: Int = 0
 )
 
 /**
- * Pure statistical expense forecaster using a linear-recency weighted moving
- * average (WMA) over strictly prior completed periods.
- *
- * - Current / in-progress period applies a spike-safe floor: max(WMA, actualSoFar).
- * - Completed past periods use strictly prior WMA for predicted-vs-actual comparison.
- * - Confidence combines sample depth (40%) and stability 1 - CV (60%), clamped 10..95%.
+ * Pure statistical expense forecaster using:
+ * - Outlier damping (IQR Winsorization; MAD fallback for n < 4)
+ * - Linear-recency weighted moving average (WMA) over strictly prior completed periods
+ * - Fixed-commitment floor from active recurring rules (monthly mode)
+ * - Elapsed-day pace blend for in-progress periods (floored by actualSoFar)
+ * - Real calibrated confidence (10..95%): sample depth (30%) + damped stability (35%) + rolling backtest accuracy (35%)
  */
 object CategoryExpenseForecastCalculator {
 
@@ -115,15 +122,42 @@ object CategoryExpenseForecastCalculator {
         startDay: Int,
         weekStartDay: Int,
         transactions: List<LedgerTransaction>,
-        today: LocalDate = LocalDate.now()
+        today: LocalDate = LocalDate.now(),
+        fixedCommitmentsByParentCategory: Map<String, Long> = emptyMap(),
+        minTransactions: Int = 0,
+        highConfidenceOnly: Boolean = false
     ): PeriodForecastResult {
         val priors = priorRanges(periodType, anchorDate, anchorMonth, startDay, weekStartDay)
         val targetRange = periodRange(periodType, anchorDate, anchorMonth, startDay, weekStartDay)
         val isCurrentOrFuture = !targetRange.second.isBefore(today)
+        val isInProgress = !today.isBefore(targetRange.first) && !today.isAfter(targetRange.second)
         val key = periodKey(periodType, anchorDate, anchorMonth, weekStartDay)
         val n = priors.size
 
         val expenses = transactions.filter { it.type == TxType.EXPENSE }
+        val expenseTxCount = expenses.size
+        val meetsMinTransactions = expenseTxCount >= minTransactions
+
+        // Early return if below minimum transaction threshold
+        if (minTransactions > 0 && !meetsMinTransactions) {
+            return PeriodForecastResult(
+                periodType = periodType,
+                periodKey = key,
+                isCurrentOrFuture = isCurrentOrFuture,
+                totalPredicted = Money.ZERO,
+                totalActual = Money(
+                    expenses.filter { !it.date.isBefore(targetRange.first) && !it.date.isAfter(targetRange.second) }
+                        .sumOf { it.amount.minorUnits }
+                ),
+                overallConfidencePct = 0,
+                isLowData = true,
+                byCategory = emptyMap(),
+                expenseTxCount = expenseTxCount,
+                minTransactionsRequired = minTransactions,
+                meetsMinTransactions = false,
+                highConfidenceOnly = highConfidenceOnly
+            )
+        }
 
         // Sum expenses per parent category for each prior completed period
         val historyByCat = mutableMapOf<String, LongArray>()
@@ -145,7 +179,13 @@ object CategoryExpenseForecastCalculator {
             }
         }
 
-        val allCatUids = (historyByCat.keys + actualByCat.keys)
+        val fixedByCat = if (periodType == ForecastPeriodType.MONTHLY) {
+            fixedCommitmentsByParentCategory
+        } else {
+            emptyMap()
+        }
+
+        val allCatUids = (historyByCat.keys + actualByCat.keys + fixedByCat.keys)
         if (allCatUids.isEmpty()) {
             return PeriodForecastResult(
                 periodType = periodType,
@@ -155,38 +195,49 @@ object CategoryExpenseForecastCalculator {
                 totalActual = Money.ZERO,
                 overallConfidencePct = 10,
                 isLowData = true,
-                byCategory = emptyMap()
+                byCategory = emptyMap(),
+                expenseTxCount = expenseTxCount,
+                minTransactionsRequired = minTransactions,
+                meetsMinTransactions = meetsMinTransactions,
+                highConfidenceOnly = highConfidenceOnly
             )
         }
 
-        val weightSum = (n * (n + 1)) / 2.0
-        val byCategory = mutableMapOf<String, CategoryForecastItem>()
+        val elapsedFraction = if (isInProgress) {
+            val totalDays = (ChronoUnit.DAYS.between(targetRange.first, targetRange.second) + 1L).coerceAtLeast(1L)
+            val elapsedDays = (ChronoUnit.DAYS.between(targetRange.first, today) + 1L).coerceIn(1L, totalDays)
+            elapsedDays.toDouble() / totalDays.toDouble()
+        } else {
+            0.0
+        }
+
+        val allByCategory = mutableMapOf<String, CategoryForecastItem>()
 
         for (catUid in allCatUids) {
-            val history = historyByCat[catUid] ?: LongArray(n)
+            val rawHistory = historyByCat[catUid] ?: LongArray(n)
+            val dampedHistory = winsorizeUpper(rawHistory)
             val actualMinor = actualByCat[catUid] ?: 0L
-            val nonZeroCount = history.count { it > 0L }
+            val fixedMinor = fixedByCat[catUid] ?: 0L
+            val nonZeroCount = rawHistory.count { it > 0L }
 
-            val wmaMinor = if (nonZeroCount == 0) {
-                0L
+            val dampedWmaMinor = weightedMovingAverage(dampedHistory)
+            val baseEstimate = maxOf(fixedMinor, dampedWmaMinor)
+
+            val predictedMinor = if (isInProgress && actualMinor > 0L && baseEstimate > 0L) {
+                val pace = actualMinor.toDouble() / maxOf(elapsedFraction, 0.25)
+                val w = (elapsedFraction * 0.5).coerceIn(0.0, 0.5)
+                val blended = ((1.0 - w) * baseEstimate.toDouble() + w * pace).roundToLong()
+                maxOf(blended, actualMinor, fixedMinor)
+            } else if (isCurrentOrFuture) {
+                maxOf(baseEstimate, actualMinor)
             } else {
-                var weightedSum = 0.0
-                for (i in 0 until n) {
-                    weightedSum += history[i].toDouble() * (i + 1)
-                }
-                (weightedSum / weightSum).roundToLong()
+                baseEstimate
             }
 
-            val predictedMinor = if (isCurrentOrFuture) {
-                maxOf(wmaMinor, actualMinor)
-            } else {
-                wmaMinor
-            }
+            val confidencePct = computeConfidence(dampedHistory, rawHistory, nonZeroCount, n)
+            val isLowData = nonZeroCount == 0 && fixedMinor <= 0L
 
-            val confidencePct = computeConfidence(history, nonZeroCount, n)
-            val isLowData = nonZeroCount == 0
-
-            byCategory[catUid] = CategoryForecastItem(
+            allByCategory[catUid] = CategoryForecastItem(
                 categoryUid = catUid,
                 predicted = Money(predictedMinor),
                 actual = Money(actualMinor),
@@ -196,17 +247,24 @@ object CategoryExpenseForecastCalculator {
             )
         }
 
-        val totalPredictedMinor = byCategory.values.sumOf { it.predicted.minorUnits }
-        val totalActualMinor = byCategory.values.sumOf { it.actual.minorUnits }
-        val totalSamples = byCategory.values.sumOf { it.sampleCount }
+        val displayedByCategory = if (highConfidenceOnly) {
+            allByCategory.filterValues { it.confidencePct >= 90 }
+        } else {
+            allByCategory
+        }
+        val filteredOutCount = allByCategory.size - displayedByCategory.size
 
-        val overallConfidence = if (totalSamples == 0) {
-            10
+        val totalPredictedMinor = displayedByCategory.values.sumOf { it.predicted.minorUnits }
+        val totalActualMinor = displayedByCategory.values.sumOf { it.actual.minorUnits }
+        val totalSamples = displayedByCategory.values.sumOf { it.sampleCount }
+
+        val overallConfidence = if (displayedByCategory.isEmpty() || totalSamples == 0) {
+            if (highConfidenceOnly) 0 else 10
         } else if (totalPredictedMinor > 0L) {
-            val weighted = byCategory.values.sumOf { it.confidencePct.toDouble() * it.predicted.minorUnits }
+            val weighted = displayedByCategory.values.sumOf { it.confidencePct.toDouble() * it.predicted.minorUnits }
             (weighted / totalPredictedMinor.toDouble()).roundToInt().coerceIn(10, 95)
         } else {
-            byCategory.values.map { it.confidencePct }.average().roundToInt().coerceIn(10, 95)
+            displayedByCategory.values.map { it.confidencePct }.average().roundToInt().coerceIn(10, 95)
         }
 
         return PeriodForecastResult(
@@ -217,23 +275,108 @@ object CategoryExpenseForecastCalculator {
             totalActual = Money(totalActualMinor),
             overallConfidencePct = overallConfidence,
             isLowData = totalSamples == 0,
-            byCategory = byCategory
+            byCategory = displayedByCategory,
+            expenseTxCount = expenseTxCount,
+            minTransactionsRequired = minTransactions,
+            meetsMinTransactions = meetsMinTransactions,
+            highConfidenceOnly = highConfidenceOnly,
+            filteredOutCount = filteredOutCount
         )
     }
 
-    internal fun computeConfidence(history: LongArray, nonZeroCount: Int, windowSize: Int): Int {
+    internal fun weightedMovingAverage(values: LongArray): Long {
+        if (values.isEmpty() || values.all { it <= 0L }) return 0L
+        var weightedSum = 0.0
+        var weightSum = 0.0
+        for (i in values.indices) {
+            val w = (i + 1).toDouble()
+            weightedSum += values[i].toDouble() * w
+            weightSum += w
+        }
+        return if (weightSum > 0.0) (weightedSum / weightSum).roundToLong() else 0L
+    }
+
+    /**
+     * Upper-side IQR Winsorization (with MAD fallback for n < 4) so one-off spikes
+     * do not blow out the forecast or ruin stability confidence.
+     */
+    internal fun winsorizeUpper(raw: LongArray): LongArray {
+        val nonZero = raw.filter { it > 0L }.sorted()
+        if (nonZero.size < 3) return raw.copyOf()
+        val upperFence: Double = if (nonZero.size >= 4) {
+            val q1 = percentile(nonZero, 25.0)
+            val q3 = percentile(nonZero, 75.0)
+            val iqr = q3 - q1
+            if (iqr > 0.0) q3 + 1.5 * iqr else Double.MAX_VALUE
+        } else {
+            val med = percentile(nonZero, 50.0)
+            val absDevs = nonZero.map { abs(it.toDouble() - med) }.sorted()
+            val mad = percentile(absDevs, 50.0)
+            if (mad > 0.0) med + 3.0 * mad else Double.MAX_VALUE
+        }
+        if (upperFence == Double.MAX_VALUE) return raw.copyOf()
+        val cap = upperFence.roundToLong()
+        return LongArray(raw.size) { i -> minOf(raw[i], cap) }
+    }
+
+    private fun percentile(sorted: List<Number>, p: Double): Double {
+        if (sorted.isEmpty()) return 0.0
+        if (sorted.size == 1) return sorted[0].toDouble()
+        val rank = (p / 100.0) * (sorted.size - 1)
+        val lo = rank.toInt()
+        val hi = (lo + 1).coerceAtMost(sorted.size - 1)
+        val frac = rank - lo
+        val loVal = sorted[lo].toDouble()
+        val hiVal = sorted[hi].toDouble()
+        return loVal + frac * (hiVal - loVal)
+    }
+
+    internal fun computeConfidence(
+        dampedHistory: LongArray,
+        rawHistory: LongArray,
+        nonZeroCount: Int,
+        windowSize: Int
+    ): Int {
         if (nonZeroCount == 0 || windowSize <= 0) return 10
-        val mean = history.average()
+        val mean = dampedHistory.average()
         if (mean <= 0.0) return 10
         var variance = 0.0
-        for (v in history) {
+        for (v in dampedHistory) {
             val diff = v.toDouble() - mean
             variance += diff * diff
         }
-        val stddev = sqrt(variance / history.size.toDouble())
-        val cv = stddev / mean
+        val stddev = sqrt(variance / dampedHistory.size.toDouble())
+        val cvDamped = stddev / mean
         val sampleFactor = min(1.0, nonZeroCount.toDouble() / windowSize.toDouble())
-        val stabilityFactor = (1.0 - cv).coerceIn(0.0, 1.0)
-        return (100.0 * (0.4 * sampleFactor + 0.6 * stabilityFactor)).roundToInt().coerceIn(10, 95)
+        val stabilityFactor = (1.0 - cvDamped).coerceIn(0.0, 1.0)
+        val backtestFactor = computeRollingBacktestAccuracy(dampedHistory, rawHistory)
+        return (100.0 * (0.30 * sampleFactor + 0.35 * stabilityFactor + 0.35 * backtestFactor))
+            .roundToInt()
+            .coerceIn(10, 95)
+    }
+
+    /**
+     * Rolling 1-step-ahead backtest over the last 2–3 prior periods using damped history
+     * to predict the next damped actual. Returns 1 - MAPE (clamped 0..1), or neutral 0.5
+     * when fewer than 3 periods exist.
+     */
+    private fun computeRollingBacktestAccuracy(damped: LongArray, raw: LongArray): Double {
+        if (damped.size < 3) return 0.5
+        val startIdx = maxOf(2, damped.size - 3)
+        var apeSum = 0.0
+        var count = 0
+        for (i in startIdx until damped.size) {
+            val actual = damped[i].toDouble()
+            if (actual <= 0.0 && raw[i] <= 0L) continue
+            val prefix = damped.copyOfRange(0, i)
+            val pred = weightedMovingAverage(prefix).toDouble()
+            if (actual > 0.0) {
+                apeSum += (abs(actual - pred) / actual).coerceIn(0.0, 1.0)
+                count++
+            }
+        }
+        if (count == 0) return 0.5
+        val mape = apeSum / count.toDouble()
+        return (1.0 - mape).coerceIn(0.0, 1.0)
     }
 }

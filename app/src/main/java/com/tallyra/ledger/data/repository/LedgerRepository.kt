@@ -6,6 +6,7 @@ import com.tallyra.ledger.data.legacy.*
 import com.tallyra.ledger.data.local.CategoryExpenseForecastDao
 import com.tallyra.ledger.data.local.CategoryExpenseForecastEntity
 import com.tallyra.ledger.data.local.CompressedTransactionImage
+import com.tallyra.ledger.data.local.RecurringRuleDao
 import com.tallyra.ledger.data.local.TransactionImageCompressor
 import com.tallyra.ledger.data.local.TransactionImageDao
 import com.tallyra.ledger.data.local.TransactionImageEntity
@@ -36,7 +37,8 @@ class LedgerRepository(
     val repeatDao: RepeatDao,
     val photoDao: PhotoDao,
     private val forecastDao: CategoryExpenseForecastDao? = null,
-    private val transactionImageDao: TransactionImageDao? = null
+    private val transactionImageDao: TransactionImageDao? = null,
+    private val recurringRuleDao: RecurringRuleDao? = null
 ) {
     val changes: Flow<DbChangeEvent> = legacyDb.invalidations.onStart {
         emit(DbChangeEvent(0L, LegacyLedgerDb.ALL_TABLES))
@@ -155,7 +157,9 @@ class LedgerRepository(
         anchorMonth: YearMonth,
         startDay: Int,
         weekStartDay: Int,
-        today: LocalDate = LocalDate.now()
+        today: LocalDate = LocalDate.now(),
+        minTransactions: Int = 0,
+        highConfidenceOnly: Boolean = false
     ): PeriodForecastResult = withContext(Dispatchers.IO) {
         val (fetchStart, fetchEnd) = CategoryExpenseForecastCalculator.combinedFetchRange(
             periodType = periodType,
@@ -165,6 +169,17 @@ class LedgerRepository(
             weekStartDay = weekStartDay
         )
         val txs = transactionDao.getTransactionsInRange(fetchStart, fetchEnd)
+        val fixedByParent = if (periodType == ForecastPeriodType.MONTHLY && recurringRuleDao != null) {
+            val catParentMap = categoryDao.getAllActive().associate { cat ->
+                cat.uid to if (cat.isParent) cat.uid else cat.parentUid
+            }
+            recurringRuleDao.getAll()
+                .filter { it.isEnabled }
+                .groupBy { rule -> catParentMap[rule.categoryUid] ?: rule.categoryUid }
+                .mapValues { (_, rules) -> rules.sumOf { it.amountMinor } }
+        } else {
+            emptyMap()
+        }
         val result = CategoryExpenseForecastCalculator.compute(
             periodType = periodType,
             anchorDate = anchorDate,
@@ -172,7 +187,10 @@ class LedgerRepository(
             startDay = startDay,
             weekStartDay = weekStartDay,
             transactions = txs,
-            today = today
+            today = today,
+            fixedCommitmentsByParentCategory = fixedByParent,
+            minTransactions = minTransactions,
+            highConfidenceOnly = highConfidenceOnly
         )
         forecastDao?.let { dao ->
             val nowMs = System.currentTimeMillis()

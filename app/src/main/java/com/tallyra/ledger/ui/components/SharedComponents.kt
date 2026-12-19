@@ -341,6 +341,7 @@ fun DonutPieChart(
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surfaceContainer
     val textColor = MaterialTheme.colorScheme.onSurface
+    val palette = LocalLedgerColors.current.chartPalette
     Box(
         modifier = modifier.height(230.dp),
         contentAlignment = Alignment.Center
@@ -357,7 +358,7 @@ fun DonutPieChart(
                 val sweep = (slice.amount.minorUnits.toFloat() / total) * 360f
                 val drawSweep = (sweep - gapAngle).coerceAtLeast(1f)
                 drawArc(
-                    color = ChartPalette[idx % ChartPalette.size],
+                    color = palette[idx % palette.size],
                     startAngle = startAngle,
                     sweepAngle = drawSweep,
                     useCenter = false,

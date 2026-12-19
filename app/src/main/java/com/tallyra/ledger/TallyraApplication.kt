@@ -7,6 +7,7 @@ import com.tallyra.ledger.data.local.LocalFeaturesDatabase
 import com.tallyra.ledger.data.prefs.UserPreferencesRepository
 import com.tallyra.ledger.data.repository.BackupRestoreUseCase
 import com.tallyra.ledger.data.repository.LedgerRepository
+import com.tallyra.ledger.data.repository.SavingsGoalRepository
 import com.tallyra.ledger.domain.model.PendingConfirmationItem
 import com.tallyra.ledger.domain.model.RecurringRunResult
 import com.tallyra.ledger.domain.usecase.EvaluateRecurringRulesUseCase
@@ -50,8 +51,11 @@ class AppContainer(context: Context) {
         repeatDao = repeatDao,
         photoDao = photoDao,
         forecastDao = localDb.categoryExpenseForecastDao(),
-        transactionImageDao = localDb.transactionImageDao()
+        transactionImageDao = localDb.transactionImageDao(),
+        recurringRuleDao = localDb.recurringRuleDao()
     )
+
+    val savingsGoalRepo = SavingsGoalRepository(localDb.savingsGoalDao())
 
     val backupRestoreUseCase = BackupRestoreUseCase(appContext, legacyDb)
 

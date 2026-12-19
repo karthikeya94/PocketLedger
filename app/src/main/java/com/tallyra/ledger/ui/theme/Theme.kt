@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.tallyra.ledger.domain.model.AppColorPalette
 import com.tallyra.ledger.domain.model.ThemeMode
 
 data class LedgerColors(
@@ -17,8 +18,84 @@ data class LedgerColors(
     val positive: Color,
     val warning: Color,
     val cardBorder: Color,
-    val subtleSurface: Color
+    val subtleSurface: Color,
+    val chartPalette: List<Color>
 )
+
+private val EmeraldChartPalette = listOf(
+    Color(0xFF10B981),
+    Color(0xFF14B8A6),
+    Color(0xFF38BDF8),
+    Color(0xFF6366F1),
+    Color(0xFFF59E0B),
+    Color(0xFFEC4899),
+    Color(0xFF84CC16),
+    Color(0xFF64748B)
+)
+
+private val OceanChartPalette = listOf(
+    Color(0xFF38BDF8),
+    Color(0xFF60A5FA),
+    Color(0xFF818CF8),
+    Color(0xFF2DD4BF),
+    Color(0xFFFBBF24),
+    Color(0xFFFB7185),
+    Color(0xFFA78BFA),
+    Color(0xFF94A3B8)
+)
+
+private val VioletChartPalette = listOf(
+    Color(0xFFA78BFA),
+    Color(0xFFC084FC),
+    Color(0xFF38BDF8),
+    Color(0xFF34D399),
+    Color(0xFFF472B6),
+    Color(0xFFFBBF24),
+    Color(0xFF818CF8),
+    Color(0xFF94A3B8)
+)
+
+private val SlateChartPalette = listOf(
+    Color(0xFF2DD4BF),
+    Color(0xFF64748B),
+    Color(0xFF38BDF8),
+    Color(0xFFA3E635),
+    Color(0xFFCBD5E1),
+    Color(0xFF818CF8),
+    Color(0xFFF59E0B),
+    Color(0xFF94A3B8)
+)
+
+private val AmberChartPalette = listOf(
+    Color(0xFFF59E0B),
+    Color(0xFFFBBF24),
+    Color(0xFF10B981),
+    Color(0xFF38BDF8),
+    Color(0xFFFB923C),
+    Color(0xFFA78BFA),
+    Color(0xFF84CC16),
+    Color(0xFF94A3B8)
+)
+
+private val SunsetChartPalette = listOf(
+    Color(0xFFFF6B5B),
+    Color(0xFFFB923C),
+    Color(0xFFFACC15),
+    Color(0xFF34D399),
+    Color(0xFF38BDF8),
+    Color(0xFF818CF8),
+    Color(0xFFF472B6),
+    Color(0xFF94A3B8)
+)
+
+fun chartPaletteFor(palette: AppColorPalette): List<Color> = when (palette) {
+    AppColorPalette.EMERALD -> EmeraldChartPalette
+    AppColorPalette.OCEAN -> OceanChartPalette
+    AppColorPalette.VIOLET -> VioletChartPalette
+    AppColorPalette.SLATE -> SlateChartPalette
+    AppColorPalette.AMBER -> AmberChartPalette
+    AppColorPalette.SUNSET -> SunsetChartPalette
+}
 
 val LocalLedgerColors = staticCompositionLocalOf {
     LedgerColors(
@@ -28,68 +105,91 @@ val LocalLedgerColors = staticCompositionLocalOf {
         positive = Color(0xFF34D399),
         warning = Color(0xFFFBBF24),
         cardBorder = Color(0x14FFFFFF),
-        subtleSurface = Color(0xFF222630)
+        subtleSurface = Color(0xFF222630),
+        chartPalette = EmeraldChartPalette
     )
 }
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFFFF6B5B),
-    onPrimary = Color(0xFF1A0705),
-    primaryContainer = Color(0xFF3B1D19),
-    onPrimaryContainer = Color(0xFFFFDAD4),
-    secondary = Color(0xFF4A90E2),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFF182940),
-    onSecondaryContainer = Color(0xFFD6E6FF),
-    tertiary = Color(0xFF34D399),
-    background = Color(0xFF0F1115),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF0F1115),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF181B22),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    surfaceContainerLow = Color(0xFF14171D),
-    surfaceContainer = Color(0xFF181B22),
-    surfaceContainerHigh = Color(0xFF222630),
-    surfaceContainerHighest = Color(0xFF2B303C),
-    outline = Color(0xFF333947),
-    outlineVariant = Color(0x1AFFFFFF),
-    error = Color(0xFFFF6B5B)
+private data class PaletteAccents(
+    val primaryDark: Color,
+    val onPrimaryDark: Color,
+    val primaryContainerDark: Color,
+    val onPrimaryContainerDark: Color,
+    val secondaryDark: Color,
+    val primaryLight: Color,
+    val primaryContainerLight: Color,
+    val onPrimaryContainerLight: Color,
+    val secondaryLight: Color
 )
 
-private val AmoledColorScheme = DarkColorScheme.copy(
-    background = Color(0xFF000000),
-    surface = Color(0xFF000000),
-    surfaceContainerLow = Color(0xFF0B0D10),
-    surfaceContainer = Color(0xFF101216),
-    surfaceContainerHigh = Color(0xFF1A1E26),
-    surfaceVariant = Color(0xFF101216)
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFFE85545),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE5E0),
-    onPrimaryContainer = Color(0xFF410E08),
-    secondary = Color(0xFF2563EB),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDBEAFE),
-    onSecondaryContainer = Color(0xFF1E3A8A),
-    tertiary = Color(0xFF059669),
-    background = Color(0xFFF6F7FA),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFF6F7FA),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFFFFFFF),
-    onSurfaceVariant = Color(0xFF64748B),
-    surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFEEF1F6),
-    surfaceContainerHighest = Color(0xFFE2E8F0),
-    outline = Color(0xFFCBD5E1),
-    outlineVariant = Color(0x140F172A),
-    error = Color(0xFFDC2626)
-)
+private fun accentsFor(palette: AppColorPalette): PaletteAccents = when (palette) {
+    AppColorPalette.EMERALD -> PaletteAccents(
+        primaryDark = Color(0xFF10B981),
+        onPrimaryDark = Color(0xFF04261B),
+        primaryContainerDark = Color(0xFF0C382B),
+        onPrimaryContainerDark = Color(0xFFA7F3D0),
+        secondaryDark = Color(0xFF38BDF8),
+        primaryLight = Color(0xFF059669),
+        primaryContainerLight = Color(0xFFD1FAE5),
+        onPrimaryContainerLight = Color(0xFF064E3B),
+        secondaryLight = Color(0xFF0284C7)
+    )
+    AppColorPalette.OCEAN -> PaletteAccents(
+        primaryDark = Color(0xFF38BDF8),
+        onPrimaryDark = Color(0xFF062538),
+        primaryContainerDark = Color(0xFF0E334D),
+        onPrimaryContainerDark = Color(0xFFBAE6FD),
+        secondaryDark = Color(0xFF818CF8),
+        primaryLight = Color(0xFF0284C7),
+        primaryContainerLight = Color(0xFFE0F2FE),
+        onPrimaryContainerLight = Color(0xFF0C4A6E),
+        secondaryLight = Color(0xFF4F46E5)
+    )
+    AppColorPalette.VIOLET -> PaletteAccents(
+        primaryDark = Color(0xFFA78BFA),
+        onPrimaryDark = Color(0xFF1E1042),
+        primaryContainerDark = Color(0xFF2E1E59),
+        onPrimaryContainerDark = Color(0xFFDDD6FE),
+        secondaryDark = Color(0xFF38BDF8),
+        primaryLight = Color(0xFF7C3AED),
+        primaryContainerLight = Color(0xFFEDE9FE),
+        onPrimaryContainerLight = Color(0xFF4C1D95),
+        secondaryLight = Color(0xFF0284C7)
+    )
+    AppColorPalette.SLATE -> PaletteAccents(
+        primaryDark = Color(0xFF2DD4BF),
+        onPrimaryDark = Color(0xFF052925),
+        primaryContainerDark = Color(0xFF143835),
+        onPrimaryContainerDark = Color(0xFF99F6E4),
+        secondaryDark = Color(0xFF94A3B8),
+        primaryLight = Color(0xFF0F766E),
+        primaryContainerLight = Color(0xFFCCFBF1),
+        onPrimaryContainerLight = Color(0xFF134E4A),
+        secondaryLight = Color(0xFF475569)
+    )
+    AppColorPalette.AMBER -> PaletteAccents(
+        primaryDark = Color(0xFFF59E0B),
+        onPrimaryDark = Color(0xFF2B1A00),
+        primaryContainerDark = Color(0xFF3D2807),
+        onPrimaryContainerDark = Color(0xFFFDE68A),
+        secondaryDark = Color(0xFF10B981),
+        primaryLight = Color(0xFFD97706),
+        primaryContainerLight = Color(0xFFFEF3C7),
+        onPrimaryContainerLight = Color(0xFF78350F),
+        secondaryLight = Color(0xFF059669)
+    )
+    AppColorPalette.SUNSET -> PaletteAccents(
+        primaryDark = Color(0xFFFF6B5B),
+        onPrimaryDark = Color(0xFF1A0705),
+        primaryContainerDark = Color(0xFF3B1D19),
+        onPrimaryContainerDark = Color(0xFFFFDAD4),
+        secondaryDark = Color(0xFF4A90E2),
+        primaryLight = Color(0xFFE85545),
+        primaryContainerLight = Color(0xFFFFE5E0),
+        onPrimaryContainerLight = Color(0xFF410E08),
+        secondaryLight = Color(0xFF2563EB)
+    )
+}
 
 private val TallyraTypography = Typography(
     headlineSmall = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
@@ -107,14 +207,74 @@ private val TallyraTypography = Typography(
 @Composable
 fun TallyraTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
+    colorPalette: AppColorPalette = AppColorPalette.EMERALD,
     content: @Composable () -> Unit
 ) {
     val isLight = themeMode == ThemeMode.LIGHT
+    val accents = accentsFor(colorPalette)
+    val chartPalette = chartPaletteFor(colorPalette)
+
+    val darkBase = darkColorScheme(
+        primary = accents.primaryDark,
+        onPrimary = accents.onPrimaryDark,
+        primaryContainer = accents.primaryContainerDark,
+        onPrimaryContainer = accents.onPrimaryContainerDark,
+        secondary = accents.secondaryDark,
+        onSecondary = Color(0xFF0A1420),
+        secondaryContainer = Color(0xFF182940),
+        onSecondaryContainer = Color(0xFFD6E6FF),
+        tertiary = Color(0xFF34D399),
+        background = Color(0xFF0F1115),
+        onBackground = Color(0xFFF1F5F9),
+        surface = Color(0xFF0F1115),
+        onSurface = Color(0xFFF1F5F9),
+        surfaceVariant = Color(0xFF181B22),
+        onSurfaceVariant = Color(0xFF94A3B8),
+        surfaceContainerLow = Color(0xFF14171D),
+        surfaceContainer = Color(0xFF181B22),
+        surfaceContainerHigh = Color(0xFF222630),
+        surfaceContainerHighest = Color(0xFF2B303C),
+        outline = Color(0xFF333947),
+        outlineVariant = Color(0x1AFFFFFF),
+        error = Color(0xFFFF6B5B)
+    )
+
     val colorScheme = when (themeMode) {
-        ThemeMode.DARK -> DarkColorScheme
-        ThemeMode.AMOLED -> AmoledColorScheme
-        ThemeMode.LIGHT -> LightColorScheme
+        ThemeMode.DARK -> darkBase
+        ThemeMode.AMOLED -> darkBase.copy(
+            background = Color(0xFF000000),
+            surface = Color(0xFF000000),
+            surfaceContainerLow = Color(0xFF0B0D10),
+            surfaceContainer = Color(0xFF101216),
+            surfaceContainerHigh = Color(0xFF1A1E26),
+            surfaceVariant = Color(0xFF101216)
+        )
+        ThemeMode.LIGHT -> lightColorScheme(
+            primary = accents.primaryLight,
+            onPrimary = Color.White,
+            primaryContainer = accents.primaryContainerLight,
+            onPrimaryContainer = accents.onPrimaryContainerLight,
+            secondary = accents.secondaryLight,
+            onSecondary = Color.White,
+            secondaryContainer = Color(0xFFDBEAFE),
+            onSecondaryContainer = Color(0xFF1E3A8A),
+            tertiary = Color(0xFF059669),
+            background = Color(0xFFF6F7FA),
+            onBackground = Color(0xFF0F172A),
+            surface = Color(0xFFF6F7FA),
+            onSurface = Color(0xFF0F172A),
+            surfaceVariant = Color(0xFFFFFFFF),
+            onSurfaceVariant = Color(0xFF64748B),
+            surfaceContainerLow = Color(0xFFFFFFFF),
+            surfaceContainer = Color(0xFFFFFFFF),
+            surfaceContainerHigh = Color(0xFFEEF1F6),
+            surfaceContainerHighest = Color(0xFFE2E8F0),
+            outline = Color(0xFFCBD5E1),
+            outlineVariant = Color(0x140F172A),
+            error = Color(0xFFDC2626)
+        )
     }
+
     val ledgerColors = if (isLight) {
         LedgerColors(
             income = Color(0xFF2563EB),
@@ -123,7 +283,8 @@ fun TallyraTheme(
             positive = Color(0xFF059669),
             warning = Color(0xFFD97706),
             cardBorder = Color(0x140F172A),
-            subtleSurface = Color(0xFFEEF1F6)
+            subtleSurface = Color(0xFFEEF1F6),
+            chartPalette = chartPalette
         )
     } else {
         LedgerColors(
@@ -133,7 +294,8 @@ fun TallyraTheme(
             positive = Color(0xFF34D399),
             warning = Color(0xFFFBBF24),
             cardBorder = Color(0x14FFFFFF),
-            subtleSurface = Color(0xFF222630)
+            subtleSurface = Color(0xFF222630),
+            chartPalette = chartPalette
         )
     }
 
