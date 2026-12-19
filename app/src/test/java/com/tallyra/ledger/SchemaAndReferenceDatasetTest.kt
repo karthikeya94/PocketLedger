@@ -5,11 +5,16 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.tallyra.ledger.data.legacy.*
+import com.tallyra.ledger.data.local.CompressedTransactionImage
+import com.tallyra.ledger.data.local.ImageTooLargeException
 import com.tallyra.ledger.data.local.LocalFeaturesDatabase
+import com.tallyra.ledger.data.local.TransactionImageEntity
 import com.tallyra.ledger.data.prefs.UserPreferencesRepository
 import com.tallyra.ledger.data.repository.LedgerRepository
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.usecase.EvaluateRecurringRulesUseCase
+import com.tallyra.ledger.domain.util.ForecastPeriodType
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -56,7 +61,9 @@ class SchemaAndReferenceDatasetTest {
             tagDao = TagDao(legacyDb),
             favoriteDao = FavoriteDao(legacyDb),
             repeatDao = RepeatDao(legacyDb),
-            photoDao = PhotoDao(legacyDb)
+            photoDao = PhotoDao(legacyDb),
+            forecastDao = localDb.categoryExpenseForecastDao(),
+            transactionImageDao = localDb.transactionImageDao()
         )
         recurringUseCase = EvaluateRecurringRulesUseCase(
             ruleDao = localDb.recurringRuleDao(),
@@ -305,5 +312,55 @@ class SchemaAndReferenceDatasetTest {
         val res = LegacyLedgerDb.validateSqliteFile(junk)
         assertTrue(res is LegacyLedgerDb.ValidationResult.Invalid)
         junk.delete()
+    }
+
+    @Test
+    fun `repository saves compressed image metadata, rejects oversized BLOB, cascades delete, and caches forecast`() = runTest {
+        val txUid = repo.saveTransaction(
+            existingUid = null,
+            type = TxType.EXPENSE,
+            amount = Money.fromDouble(250.0),
+            date = LocalDate.of(2026, 11, 10),
+            categoryUid = "17",
+            accountUid = "1",
+            note = "Receipt test"
+        )
+
+        // Oversized payload is rejected before DB insert
+        var threwOversized = false
+        try {
+            repo.saveTransactionImage(
+                txUid,
+                CompressedTransactionImage(ByteArray(TransactionImageEntity.MAX_BYTE_SIZE + 1), 800, 600)
+            )
+        } catch (_: ImageTooLargeException) {
+            threwOversized = true
+        }
+        assertTrue(threwOversized)
+        assertTrue(repo.attachedTxUids.first().isEmpty())
+
+        // Valid compressed payload stores cleanly and shows up in lightweight txUid flow
+        val smallBytes = byteArrayOf(82, 73, 70, 70, 1, 2, 3)
+        repo.saveTransactionImage(txUid, CompressedTransactionImage(smallBytes, 320, 240))
+        assertEquals(setOf(txUid), repo.attachedTxUids.first())
+        assertArrayEquals(smallBytes, repo.getTransactionImage(txUid)!!.imageBytes)
+
+        // Forecast computes and persists into isolated sidecar table
+        val forecast = repo.computeAndCacheExpenseForecast(
+            periodType = ForecastPeriodType.MONTHLY,
+            anchorDate = LocalDate.of(2026, 12, 19),
+            anchorMonth = YearMonth.of(2026, 12),
+            startDay = 1,
+            weekStartDay = 0,
+            today = LocalDate.of(2026, 12, 19)
+        )
+        assertTrue(forecast.totalPredicted.minorUnits > 0L)
+        val cachedRows = localDb.categoryExpenseForecastDao().getForPeriod("MONTHLY", "2026-12")
+        assertTrue(cachedRows.isNotEmpty())
+
+        // Deleting transaction cascades delete to transaction_image
+        repo.deleteTransaction(txUid)
+        assertNull(repo.getTransactionImage(txUid))
+        assertTrue(repo.attachedTxUids.first().isEmpty())
     }
 }

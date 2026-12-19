@@ -54,6 +54,7 @@ fun TransactionsScreen(
     val lastRecurring by container.lastRecurringResult.collectAsStateWithLifecycle()
     val pendingConfirmations by container.pendingConfirmations.collectAsStateWithLifecycle()
     val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
+    val attachedTxUids by container.ledgerRepo.attachedTxUids.collectAsStateWithLifecycle(initialValue = emptySet())
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var currentMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -82,9 +83,10 @@ fun TransactionsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(currentMonth, currentYear, changesTick) {
+        if (changesTick.version < 0L) return@LaunchedEffect
         isLoading = true
         errorMsg = null
-        runCatching {
+        try {
             val cfg = container.ledgerRepo.getConfig()
             config = cfg
             currencySymbol = container.ledgerRepo.getMainCurrency().symbol
@@ -96,10 +98,13 @@ fun TransactionsScreen(
             monthlySummaries = container.ledgerRepo.getMonthlySummaries(currentYear, cfg.startDay)
             memos = container.ledgerRepo.getMemos()
             favorites = container.ledgerRepo.getFavorites()
-        }.onFailure {
-            errorMsg = it.message ?: "Failed to load ledger data."
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            errorMsg = e.message ?: "Failed to load ledger data."
+        } finally {
+            isLoading = false
         }
-        isLoading = false
     }
 
     // Show snackbar after foreground SIP/bill auto-post
@@ -395,6 +400,7 @@ fun TransactionsScreen(
                 when (selectedTab) {
                     0 -> DailyTabContent(
                         transactions = filteredTransactions,
+                        attachedTxUids = attachedTxUids,
                         showMemo = config.showMemoOnDayList,
                         symbol = currencySymbol,
                         grouping = prefs.digitGrouping,
@@ -537,6 +543,7 @@ fun TransactionsScreen(
 @Composable
 private fun DailyTabContent(
     transactions: List<LedgerTransaction>,
+    attachedTxUids: Set<String>,
     showMemo: Boolean,
     symbol: String,
     grouping: DigitGrouping,
@@ -675,11 +682,21 @@ private fun DailyTabContent(
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                Text(
-                                    text = tx.accountName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (tx.uid in attachedTxUids) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Image,
+                                            contentDescription = "Has attachment",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = tx.accountName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         if (idx < dayItems.lastIndex) {

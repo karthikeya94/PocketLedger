@@ -1,29 +1,52 @@
 package com.tallyra.ledger.ui.screens
 
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.tallyra.ledger.AppContainer
+import com.tallyra.ledger.data.local.CompressedTransactionImage
+import com.tallyra.ledger.data.local.TransactionImageCompressor
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.util.CategoryEmojiMapper
 import com.tallyra.ledger.ui.components.CategoryEmojiBadge
 import com.tallyra.ledger.ui.theme.LocalLedgerColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -34,8 +57,10 @@ fun TransactionEditorScreen(
     initialDateIso: String?,
     onDone: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = LocalLedgerColors.current
+    val scrollState = rememberScrollState()
 
     var txType by remember { mutableStateOf(TxType.EXPENSE) }
     var amountText by remember { mutableStateOf("") }
@@ -49,6 +74,13 @@ fun TransactionEditorScreen(
     var selectedTags by remember { mutableStateOf<Set<String>>(emptySet()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
+    var existingImageBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingImage by remember { mutableStateOf<CompressedTransactionImage?>(null) }
+    var removeExistingImage by remember { mutableStateOf(false) }
+    var isCompressingImage by remember { mutableStateOf(false) }
+    var imageError by remember { mutableStateOf<String?>(null) }
+    var tempCameraFilePath by rememberSaveable { mutableStateOf<String?>(null) }
+
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var tags by remember { mutableStateOf<List<TagItem>>(emptyList()) }
@@ -57,6 +89,62 @@ fun TransactionEditorScreen(
     var showCategoryPicker by remember { mutableStateOf(false) }
     var showAccountPicker by remember { mutableStateOf(false) }
     var showDateConfirm by remember { mutableStateOf(false) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isCompressingImage = true
+            imageError = null
+            scope.launch {
+                try {
+                    pendingImage = TransactionImageCompressor.compressFromUri(context, uri)
+                    removeExistingImage = false
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    imageError = e.message ?: "Failed to attach selected image."
+                } finally {
+                    isCompressingImage = false
+                }
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val path = tempCameraFilePath
+        tempCameraFilePath = null
+        if (success && !path.isNullOrBlank()) {
+            val file = File(path)
+            if (file.exists()) {
+                isCompressingImage = true
+                imageError = null
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                scope.launch {
+                    try {
+                        pendingImage = TransactionImageCompressor.compressFromUri(
+                            context = context,
+                            uri = uri,
+                            tempFilePathToDelete = path
+                        )
+                        removeExistingImage = false
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        imageError = e.message ?: "Failed to process captured photo."
+                    } finally {
+                        isCompressingImage = false
+                    }
+                }
+            } else {
+                imageError = "Captured photo file could not be found."
+            }
+        } else {
+            TransactionImageCompressor.deleteTempCameraFile(context, path)
+        }
+    }
 
     LaunchedEffect(existingTxUid) {
         config = container.ledgerRepo.getConfig()
@@ -75,6 +163,9 @@ fun TransactionEditorScreen(
                 note = tx.note
                 description = tx.description
             }
+            existingImageBytes = runCatching {
+                container.ledgerRepo.getTransactionImage(existingTxUid)?.imageBytes
+            }.getOrNull()
         } else {
             selectedAccountUid = accounts.firstOrNull()?.uid.orEmpty()
             selectedCategoryUid = categories.firstOrNull { it.type == 1 && !it.isParent }?.uid
@@ -82,11 +173,38 @@ fun TransactionEditorScreen(
         }
     }
 
+    val activeImageBytes = pendingImage?.bytes ?: if (removeExistingImage) null else existingImageBytes
+    val previewBitmap by produceState<ImageBitmap?>(initialValue = null, activeImageBytes) {
+        value = if (activeImageBytes == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    BitmapFactory.decodeByteArray(activeImageBytes, 0, activeImageBytes.size)?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
+    }
+
     val selectedCat = categories.firstOrNull { it.uid == selectedCategoryUid }
     val parentCat = selectedCat?.let { c -> if (c.isParent) null else categories.firstOrNull { it.uid == c.parentUid } }
     val selectedAcc = accounts.firstOrNull { it.uid == selectedAccountUid }
 
+    fun launchCamera() {
+        runCatching {
+            val file = TransactionImageCompressor.createTempCameraFile(context)
+            tempCameraFilePath = file.absolutePath
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            TransactionImageCompressor.deleteTempCameraFile(context, tempCameraFilePath)
+            tempCameraFilePath = null
+            imageError = it.message ?: "Unable to launch camera."
+        }
+    }
+
     fun save(continueAfter: Boolean) {
+        if (isCompressingImage) return
         val parsed = Money.fromStringOrNull(amountText)
         if (parsed == null || parsed.isNegative) {
             errorMsg = "Please enter a valid numeric amount."
@@ -101,24 +219,40 @@ fun TransactionEditorScreen(
             return
         }
         scope.launch {
-            container.ledgerRepo.saveTransaction(
-                existingUid = if (continueAfter) null else existingTxUid,
-                type = txType,
-                amount = parsed,
-                date = selectedDate,
-                categoryUid = selectedCategoryUid,
-                accountUid = selectedAccountUid,
-                note = note,
-                description = description,
-                tagUids = selectedTags
-            )
-            if (continueAfter) {
-                amountText = ""
-                note = ""
-                description = ""
-                errorMsg = null
-            } else {
-                onDone()
+            try {
+                val txUid = container.ledgerRepo.saveTransaction(
+                    existingUid = if (continueAfter) null else existingTxUid,
+                    type = txType,
+                    amount = parsed,
+                    date = selectedDate,
+                    categoryUid = selectedCategoryUid,
+                    accountUid = selectedAccountUid,
+                    note = note,
+                    description = description,
+                    tagUids = selectedTags
+                )
+                val toSave = pendingImage
+                if (toSave != null) {
+                    container.ledgerRepo.saveTransactionImage(txUid, toSave)
+                } else if (removeExistingImage && !continueAfter && !existingTxUid.isNullOrBlank()) {
+                    container.ledgerRepo.deleteTransactionImage(txUid)
+                }
+                if (continueAfter) {
+                    amountText = ""
+                    note = ""
+                    description = ""
+                    pendingImage = null
+                    existingImageBytes = null
+                    removeExistingImage = false
+                    imageError = null
+                    errorMsg = null
+                } else {
+                    onDone()
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                errorMsg = e.message ?: "Failed to save transaction."
             }
         }
     }
@@ -159,7 +293,9 @@ fun TransactionEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp),
+                .verticalScroll(scrollState)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -266,16 +402,130 @@ fun TransactionEditorScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // Receipt / photo attachment card (compressed WebP stored in sidecar SQLite DB)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, colors.cardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                            contentDescription = "Receipt photo",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Receipt Photo (compressed WebP)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        activeImageBytes?.let { bytes ->
+                            val kb = (bytes.size / 1024).coerceAtLeast(1)
+                            Text(
+                                text = "$kb KB",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (isCompressingImage) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text("Compressing image…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    imageError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.expense
+                        )
+                    }
+
+                    previewBitmap?.let { bmp ->
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = "Receipt preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { launchCamera() },
+                            enabled = !isCompressingImage,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .semantics { contentDescription = "Capture receipt photo" }
+                        ) {
+                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (activeImageBytes == null) "Camera" else "Retake", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                galleryLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isCompressingImage,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .semantics { contentDescription = "Choose receipt photo from gallery" }
+                        ) {
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (activeImageBytes == null) "Gallery" else "Replace", maxLines = 1)
+                        }
+                        if (activeImageBytes != null) {
+                            IconButton(
+                                onClick = {
+                                    pendingImage = null
+                                    if (existingImageBytes != null) removeExistingImage = true
+                                    imageError = null
+                                },
+                                enabled = !isCompressingImage,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .semantics { contentDescription = "Remove attached photo" }
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.expense)
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(4.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = { save(continueAfter = false) },
+                    enabled = !isCompressingImage,
                     modifier = Modifier.weight(2f).height(50.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) { Text("Save") }
                 OutlinedButton(
                     onClick = { save(continueAfter = true) },
+                    enabled = !isCompressingImage,
                     modifier = Modifier.weight(1f).height(50.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) { Text("Continue") }

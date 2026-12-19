@@ -1,0 +1,169 @@
+package com.tallyra.ledger
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.tallyra.ledger.data.local.CategoryExpenseForecastEntity
+import com.tallyra.ledger.data.local.LocalFeaturesDatabase
+import com.tallyra.ledger.data.local.TransactionImageEntity
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+class LocalFeaturesMigrationTest {
+
+    private lateinit var context: Context
+    private lateinit var dbFile: File
+
+    @Before
+    fun setup() {
+        context = ApplicationProvider.getApplicationContext()
+        dbFile = context.getDatabasePath("migration_test_local.db")
+        dbFile.parentFile?.mkdirs()
+        if (dbFile.exists()) dbFile.delete()
+    }
+
+    @After
+    fun tearDown() {
+        if (dbFile.exists()) dbFile.delete()
+    }
+
+    @Test
+    fun `MIGRATION_1_2 preserves v1 rows and passes Room v2 schema validation`() = runTest {
+        // Seed exact v1 schema from app/schemas/.../1.json
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { v1 ->
+            v1.execSQL(
+                "CREATE TABLE IF NOT EXISTS `recurring_rule` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `uid` TEXT NOT NULL, `title` TEXT NOT NULL, `ruleType` TEXT NOT NULL, `amountMinor` INTEGER NOT NULL, `dayOfMonth` INTEGER NOT NULL, `categoryUid` TEXT NOT NULL, `accountUid` TEXT NOT NULL, `currencyUid` TEXT NOT NULL, `noteTemplate` TEXT NOT NULL, `requireConfirmation` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `startDate` TEXT NOT NULL, `nextDueDate` TEXT NOT NULL, `lastPostedPeriod` TEXT, `createdAtMs` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL)"
+            )
+            v1.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_recurring_rule_uid` ON `recurring_rule` (`uid`)")
+            v1.execSQL("CREATE INDEX IF NOT EXISTS `index_recurring_rule_isEnabled_nextDueDate` ON `recurring_rule` (`isEnabled`, `nextDueDate`)")
+            v1.execSQL("CREATE INDEX IF NOT EXISTS `index_recurring_rule_ruleType` ON `recurring_rule` (`ruleType`)")
+
+            v1.execSQL(
+                "CREATE TABLE IF NOT EXISTS `recurring_execution_log` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `ruleUid` TEXT NOT NULL, `periodKey` TEXT NOT NULL, `dueDate` TEXT NOT NULL, `txUid` TEXT, `amountMinor` INTEGER NOT NULL, `status` TEXT NOT NULL, `message` TEXT, `executedAtMs` INTEGER NOT NULL)"
+            )
+            v1.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_recurring_execution_log_ruleUid_periodKey` ON `recurring_execution_log` (`ruleUid`, `periodKey`)")
+            v1.execSQL("CREATE INDEX IF NOT EXISTS `index_recurring_execution_log_executedAtMs` ON `recurring_execution_log` (`executedAtMs`)")
+
+            v1.execSQL(
+                "CREATE TABLE IF NOT EXISTS `llm_export_preset` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `mode` TEXT NOT NULL, `timelinePreset` TEXT NOT NULL, `redactNotes` INTEGER NOT NULL, `hideAccountNames` INTEGER NOT NULL, `customQuestion` TEXT NOT NULL, `updatedAtMs` INTEGER NOT NULL)"
+            )
+            v1.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_llm_export_preset_name` ON `llm_export_preset` (`name`)")
+
+            v1.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
+            v1.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e059d1ae36f7f4464bb43a14e3889890')")
+
+            v1.execSQL(
+                "INSERT INTO recurring_rule (uid, title, ruleType, amountMinor, dayOfMonth, categoryUid, accountUid, currencyUid, noteTemplate, requireConfirmation, isEnabled, startDate, nextDueDate, lastPostedPeriod, createdAtMs, updatedAtMs) " +
+                    "VALUES ('rule-1', 'Index SIP', 'SIP', 500000, 5, '17', '1', 'INR_INR', 'Auto', 0, 1, '2026-01-01', '2026-12-05', '2026-11', 1000, 2000)"
+            )
+            v1.execSQL(
+                "INSERT INTO recurring_execution_log (ruleUid, periodKey, dueDate, txUid, amountMinor, status, message, executedAtMs) " +
+                    "VALUES ('rule-1', '2026-11', '2026-11-05', 'tx-1', 500000, 'POSTED', 'ok', 3000)"
+            )
+            v1.execSQL(
+                "INSERT INTO llm_export_preset (name, mode, timelinePreset, redactNotes, hideAccountNames, customQuestion, updatedAtMs) " +
+                    "VALUES ('Monthly Review', 'SUMMARY', 'LAST_3_MONTHS', 1, 0, 'How am I doing?', 4000)"
+            )
+            v1.version = 1
+        }
+
+        // Open with Room v2 and MIGRATION_1_2 — Room validates exact table/column/index schema on open
+        val migratedDb = Room.databaseBuilder(context, LocalFeaturesDatabase::class.java, dbFile.absolutePath)
+            .addMigrations(LocalFeaturesDatabase.MIGRATION_1_2)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            // Existing v1 rows preserved intact
+            val rules = migratedDb.recurringRuleDao().getAll()
+            assertEquals(1, rules.size)
+            assertEquals("Index SIP", rules.first().title)
+
+            val logs = migratedDb.recurringExecutionLogDao().findByRuleAndPeriod("rule-1", "2026-11")
+            assertNotNull(logs)
+            assertEquals("POSTED", logs!!.status)
+
+            val presets = migratedDb.llmExportPresetDao().observeAll().first()
+            assertEquals(1, presets.size)
+            assertEquals("Monthly Review", presets.first().name)
+
+            // New tables exist and start empty
+            assertTrue(migratedDb.categoryExpenseForecastDao().getForPeriod("MONTHLY", "2026-12").isEmpty())
+            assertTrue(migratedDb.transactionImageDao().getAttachedTxUids().isEmpty())
+
+            // Verify unique index on (periodType, periodKey, categoryUid) replaces cleanly
+            val fDao = migratedDb.categoryExpenseForecastDao()
+            fDao.upsertAll(
+                listOf(
+                    CategoryExpenseForecastEntity(
+                        periodType = "MONTHLY",
+                        periodKey = "2026-12",
+                        categoryUid = "cat-food",
+                        predictedMinor = 10000L,
+                        actualSoFarMinor = 4000L,
+                        confidencePct = 72,
+                        sampleCount = 5,
+                        computedAtMs = 100L
+                    )
+                )
+            )
+            fDao.upsertAll(
+                listOf(
+                    CategoryExpenseForecastEntity(
+                        periodType = "MONTHLY",
+                        periodKey = "2026-12",
+                        categoryUid = "cat-food",
+                        predictedMinor = 12000L,
+                        actualSoFarMinor = 5000L,
+                        confidencePct = 75,
+                        sampleCount = 6,
+                        computedAtMs = 200L
+                    )
+                )
+            )
+            val stored = fDao.getForPeriod("MONTHLY", "2026-12")
+            assertEquals(1, stored.size)
+            assertEquals(12000L, stored.first().predictedMinor)
+
+            // Verify transaction_image stores BLOB and getAttachedTxUids works
+            val bytes = byteArrayOf(1, 2, 3, 4)
+            migratedDb.transactionImageDao().upsert(
+                TransactionImageEntity(
+                    txUid = "tx-1",
+                    imageBytes = bytes,
+                    width = 100,
+                    height = 80,
+                    byteSize = bytes.size,
+                    createdAtMs = 500L
+                )
+            )
+            assertEquals(listOf("tx-1"), migratedDb.transactionImageDao().getAttachedTxUids())
+            assertArrayEquals(bytes, migratedDb.transactionImageDao().getByTxUid("tx-1")!!.imageBytes)
+        } finally {
+            migratedDb.close()
+        }
+    }
+
+    @Test
+    fun `fresh v2 database initializes new tables empty`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(context, LocalFeaturesDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            assertTrue(db.categoryExpenseForecastDao().getForPeriod("WEEKLY", "2026-W50").isEmpty())
+            assertTrue(db.transactionImageDao().getAttachedTxUids().isEmpty())
+            assertNull(db.transactionImageDao().getByTxUid("missing"))
+        } finally {
+            db.close()
+        }
+    }
+}

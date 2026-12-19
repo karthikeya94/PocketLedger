@@ -2,6 +2,8 @@ package com.tallyra.ledger.data.local
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(
@@ -66,6 +68,64 @@ data class LlmExportPresetEntity(
     val updatedAtMs: Long
 )
 
+@Entity(
+    tableName = "category_expense_forecast",
+    indices = [
+        Index(value = ["periodType", "periodKey", "categoryUid"], unique = true),
+        Index(value = ["periodType", "periodKey"])
+    ]
+)
+data class CategoryExpenseForecastEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val periodType: String, // "WEEKLY" | "MONTHLY" | "ANNUALLY"
+    val periodKey: String,  // e.g. "2026-W50" | "2026-12" | "2026"
+    val categoryUid: String,
+    val predictedMinor: Long,
+    val actualSoFarMinor: Long,
+    val confidencePct: Int,
+    val sampleCount: Int,
+    val computedAtMs: Long
+)
+
+@Entity(tableName = "transaction_image")
+data class TransactionImageEntity(
+    @PrimaryKey val txUid: String,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val imageBytes: ByteArray,
+    val width: Int,
+    val height: Int,
+    val byteSize: Int,
+    val mimeType: String = MIME_WEBP,
+    val createdAtMs: Long
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is TransactionImageEntity) return false
+        return txUid == other.txUid &&
+            imageBytes.contentEquals(other.imageBytes) &&
+            width == other.width &&
+            height == other.height &&
+            byteSize == other.byteSize &&
+            mimeType == other.mimeType &&
+            createdAtMs == other.createdAtMs
+    }
+
+    override fun hashCode(): Int {
+        var result = txUid.hashCode()
+        result = 31 * result + imageBytes.contentHashCode()
+        result = 31 * result + width
+        result = 31 * result + height
+        result = 31 * result + byteSize
+        result = 31 * result + mimeType.hashCode()
+        result = 31 * result + createdAtMs.hashCode()
+        return result
+    }
+
+    companion object {
+        const val MIME_WEBP = "image/webp"
+        const val MAX_BYTE_SIZE = 400_000
+    }
+}
+
 @Dao
 interface RecurringRuleDao {
     @Query("SELECT * FROM recurring_rule ORDER BY ruleType ASC, dayOfMonth ASC, title ASC")
@@ -120,32 +180,113 @@ interface LlmExportPresetDao {
     suspend fun deleteById(id: Long)
 }
 
+@Dao
+interface CategoryExpenseForecastDao {
+    @Query("SELECT * FROM category_expense_forecast WHERE periodType = :periodType AND periodKey = :periodKey")
+    suspend fun getForPeriod(periodType: String, periodKey: String): List<CategoryExpenseForecastEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(rows: List<CategoryExpenseForecastEntity>)
+
+    @Query("DELETE FROM category_expense_forecast WHERE periodType = :periodType AND periodKey = :periodKey")
+    suspend fun deleteForPeriod(periodType: String, periodKey: String)
+
+    @Query("DELETE FROM category_expense_forecast")
+    suspend fun clearAll()
+}
+
+@Dao
+interface TransactionImageDao {
+    // Lightweight metadata query: never loads imageBytes BLOB in list views
+    @Query("SELECT txUid FROM transaction_image")
+    fun observeAttachedTxUids(): Flow<List<String>>
+
+    @Query("SELECT txUid FROM transaction_image")
+    suspend fun getAttachedTxUids(): List<String>
+
+    @Query("SELECT * FROM transaction_image WHERE txUid = :txUid LIMIT 1")
+    suspend fun getByTxUid(txUid: String): TransactionImageEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: TransactionImageEntity)
+
+    @Query("DELETE FROM transaction_image WHERE txUid = :txUid")
+    suspend fun deleteByTxUid(txUid: String)
+}
+
 /**
- * Isolated sidecar Room DB storing Tallyra-only features (SIP/Bill rules,
- * execution logs, LLM export presets). Never merged into money_android.sqlite.
+ * Isolated sidecar Room DB storing Tallyra/Coinleaf-only features (SIP/Bill rules,
+ * execution logs, LLM export presets, category expense forecasts, and compressed
+ * transaction image BLOBs). Never merged into money_android.sqlite.
  */
 @Database(
     entities = [
         RecurringRuleEntity::class,
         RecurringExecutionLogEntity::class,
-        LlmExportPresetEntity::class
+        LlmExportPresetEntity::class,
+        CategoryExpenseForecastEntity::class,
+        TransactionImageEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class LocalFeaturesDatabase : RoomDatabase() {
     abstract fun recurringRuleDao(): RecurringRuleDao
     abstract fun recurringExecutionLogDao(): RecurringExecutionLogDao
     abstract fun llmExportPresetDao(): LlmExportPresetDao
+    abstract fun categoryExpenseForecastDao(): CategoryExpenseForecastDao
+    abstract fun transactionImageDao(): TransactionImageDao
 
     companion object {
         const val DB_NAME = "pocket_ledger_local.db"
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `category_expense_forecast` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `periodType` TEXT NOT NULL,
+                        `periodKey` TEXT NOT NULL,
+                        `categoryUid` TEXT NOT NULL,
+                        `predictedMinor` INTEGER NOT NULL,
+                        `actualSoFarMinor` INTEGER NOT NULL,
+                        `confidencePct` INTEGER NOT NULL,
+                        `sampleCount` INTEGER NOT NULL,
+                        `computedAtMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_category_expense_forecast_periodType_periodKey_categoryUid` ON `category_expense_forecast` (`periodType`, `periodKey`, `categoryUid`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_category_expense_forecast_periodType_periodKey` ON `category_expense_forecast` (`periodType`, `periodKey`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `transaction_image` (
+                        `txUid` TEXT NOT NULL,
+                        `imageBytes` BLOB NOT NULL,
+                        `width` INTEGER NOT NULL,
+                        `height` INTEGER NOT NULL,
+                        `byteSize` INTEGER NOT NULL,
+                        `mimeType` TEXT NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`txUid`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun create(context: Context): LocalFeaturesDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 LocalFeaturesDatabase::class.java,
                 DB_NAME
-            ).build()
+            )
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

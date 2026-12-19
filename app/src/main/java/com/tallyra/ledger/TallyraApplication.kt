@@ -48,7 +48,9 @@ class AppContainer(context: Context) {
         tagDao = tagDao,
         favoriteDao = favoriteDao,
         repeatDao = repeatDao,
-        photoDao = photoDao
+        photoDao = photoDao,
+        forecastDao = localDb.categoryExpenseForecastDao(),
+        transactionImageDao = localDb.transactionImageDao()
     )
 
     val backupRestoreUseCase = BackupRestoreUseCase(appContext, legacyDb)
