@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tallyra.ledger.AppContainer
+import com.tallyra.ledger.data.legacy.DbChangeEvent
 import com.tallyra.ledger.data.prefs.AppPreferences
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.util.BillingPeriodCalculator
@@ -42,7 +43,7 @@ private enum class StatsPeriod(val label: String) {
 @Composable
 fun StatsScreen(container: AppContainer) {
     val prefs by container.prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = AppPreferences())
-    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = emptySet())
+    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
     val colors = LocalLedgerColors.current
 
     var periodModeName by rememberSaveable { mutableStateOf(StatsPeriod.MONTHLY.name) }

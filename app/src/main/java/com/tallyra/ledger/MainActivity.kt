@@ -122,8 +122,7 @@ private fun TallyraAppRoot(container: AppContainer) {
                     onOpenLlmExport = { navController.navigate("llm_export") },
                     onOpenBackup = { navController.navigate("backup") },
                     onOpenBudgets = { navController.navigate("budgets") },
-                    onOpenTags = { navController.navigate("tags") },
-                    onOpenCategories = { type -> navController.navigate("categories/$type") }
+                    onOpenTags = { navController.navigate("tags") }
                 )
             }
             composable(

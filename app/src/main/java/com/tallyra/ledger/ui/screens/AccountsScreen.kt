@@ -10,16 +10,19 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tallyra.ledger.AppContainer
+import com.tallyra.ledger.data.legacy.DbChangeEvent
 import com.tallyra.ledger.data.prefs.AppPreferences
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.ui.components.*
 import com.tallyra.ledger.ui.theme.LocalLedgerColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -33,7 +36,7 @@ fun AccountsScreen(
     onOpenManageAccounts: () -> Unit
 ) {
     val prefs by container.prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = AppPreferences())
-    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = emptySet())
+    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
     val colors = LocalLedgerColors.current
 
     var balances by remember { mutableStateOf<List<AccountBalance>>(emptyList()) }
@@ -48,9 +51,10 @@ fun AccountsScreen(
     var retryTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(changesTick, retryTick) {
-        isLoading = true
+        if (changesTick.version < 0L) return@LaunchedEffect
+        isLoading = balances.isEmpty()
         errorMsg = null
-        runCatching {
+        try {
             val nowMonth = YearMonth.now()
             val cfg = container.ledgerRepo.getConfig()
             symbol = container.ledgerRepo.getMainCurrency().symbol
@@ -59,8 +63,10 @@ fun AccountsScreen(
             currentMonthLabel = nowMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()))
             currentMonthIncome = Money(monthTxs.filter { it.type == TxType.INCOME }.sumOf { it.amount.minorUnits })
             currentMonthExpense = Money(monthTxs.filter { it.type == TxType.EXPENSE }.sumOf { it.amount.minorUnits })
-        }.onFailure {
-            errorMsg = it.message ?: "Failed to load accounts."
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            errorMsg = t.message ?: "Failed to load accounts."
         }
         isLoading = false
     }
@@ -245,24 +251,47 @@ fun TotalStatsScreen(
     onBack: () -> Unit
 ) {
     val prefs by container.prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = AppPreferences())
+    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
     val colors = LocalLedgerColors.current
-    var anchorMonth by remember { mutableStateOf(YearMonth.now()) }
-    var points by remember { mutableStateOf<List<TotalStatsPoint>>(emptyList()) }
-    var symbol by remember { mutableStateOf("₹") }
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var anchorMonthIso by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
+    val anchorMonth = remember(anchorMonthIso) { YearMonth.parse(anchorMonthIso) }
 
-    LaunchedEffect(anchorMonth) {
-        isLoading = true
+    var cachedTransactions by remember { mutableStateOf<List<LedgerTransaction>?>(null) }
+    var cachedVersion by remember { mutableLongStateOf(Long.MIN_VALUE) }
+    var startDay by remember { mutableIntStateOf(1) }
+    var symbol by remember { mutableStateOf("₹") }
+    var points by remember { mutableStateOf<List<TotalStatsPoint>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var isRefreshing by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var retryTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(anchorMonth, changesTick, retryTick) {
+        if (changesTick.version < 0L) return@LaunchedEffect
+        val showFullLoader = points.isEmpty()
+        if (showFullLoader) isLoading = true else isRefreshing = true
         errorMsg = null
-        runCatching {
-            val cfg = container.ledgerRepo.getConfig()
-            symbol = container.ledgerRepo.getMainCurrency().symbol
-            points = container.ledgerRepo.getTotalStatsPoints(anchorMonth, cfg.startDay, 6)
-        }.onFailure {
-            errorMsg = it.message ?: "Failed to load stats."
+        try {
+            val needReload = cachedTransactions == null || cachedVersion != changesTick.version
+            val allTxs = if (needReload) {
+                val cfg = container.ledgerRepo.getConfig()
+                startDay = cfg.startDay
+                symbol = container.ledgerRepo.getMainCurrency().symbol
+                container.ledgerRepo.getAllTransactions(asc = true).also {
+                    cachedTransactions = it
+                    cachedVersion = changesTick.version
+                }
+            } else {
+                cachedTransactions!!
+            }
+            points = container.ledgerRepo.computeTotalStatsPoints(allTxs, anchorMonth, startDay, 6)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            errorMsg = t.message ?: "Failed to load stats."
         }
         isLoading = false
+        isRefreshing = false
     }
 
     val latestBalance = points.lastOrNull()?.cumulativeBalance ?: Money.ZERO
@@ -282,11 +311,14 @@ fun TotalStatsScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             PeriodHeaderBar(
                 label = anchorMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())),
-                onPrevious = { anchorMonth = anchorMonth.minusMonths(1) },
-                onNext = { anchorMonth = anchorMonth.plusMonths(1) }
+                onPrevious = { anchorMonthIso = anchorMonth.minusMonths(1).toString() },
+                onNext = { anchorMonthIso = anchorMonth.plusMonths(1).toString() }
             )
-            errorMsg?.let { ErrorBanner(it, onRetry = { anchorMonth = anchorMonth }) }
-            if (isLoading) {
+            if (isRefreshing) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            errorMsg?.let { ErrorBanner(it, onRetry = { retryTick += 1 }) }
+            if (isLoading && points.isEmpty()) {
                 LoadingView()
             } else {
                 LazyColumn(
@@ -347,7 +379,7 @@ fun AccountManageScreen(
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = emptySet())
+    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var groups by remember { mutableStateOf<List<AssetGroup>>(emptyList()) }
     var showAddDialog by remember { mutableStateOf(false) }

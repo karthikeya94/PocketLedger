@@ -10,6 +10,10 @@ import com.tallyra.ledger.data.prefs.UserPreferencesRepository
 import com.tallyra.ledger.data.repository.LedgerRepository
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.usecase.EvaluateRecurringRulesUseCase
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.*
@@ -262,6 +266,37 @@ class SchemaAndReferenceDatasetTest {
 
         // Soft-deleted historical rows still resolve via LEFT JOIN
         assertNotNull(repo.getTransactionByUid(txUid))
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `consecutive single-table invalidations emit distinct versions and use_sub_category round-trips`() = runTest {
+        val events = mutableListOf<DbChangeEvent>()
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            repo.changes.take(4).toList(events)
+        }
+
+        // Toggle OFF -> ON -> OFF consecutively on the same table (ZETC)
+        repo.setConfigKey("use_sub_category", "0")
+        assertFalse(repo.getConfig().useSubCategory)
+
+        repo.setConfigKey("use_sub_category", "1")
+        assertTrue(repo.getConfig().useSubCategory)
+
+        repo.setConfigKey("use_sub_category", "0")
+        assertFalse(repo.getConfig().useSubCategory)
+
+        collectJob.join()
+        assertEquals(4, events.size)
+        // Every emission has a strictly increasing version so State equality never drops repeats
+        assertTrue(events[0].version < events[1].version)
+        assertTrue(events[1].version < events[2].version)
+        assertTrue(events[2].version < events[3].version)
+        assertEquals(setOf("ZETC"), events[1].tables)
+        assertEquals(setOf("ZETC"), events[2].tables)
+        assertEquals(setOf("ZETC"), events[3].tables)
+        assertNotEquals(events[1], events[2])
+        assertNotEquals(events[2], events[3])
     }
 
     @Test

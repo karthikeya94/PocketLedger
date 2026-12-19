@@ -27,7 +27,9 @@ class LedgerRepository(
     val repeatDao: RepeatDao,
     val photoDao: PhotoDao
 ) {
-    val changes: Flow<Set<String>> = legacyDb.invalidations.onStart { emit(LegacyLedgerDb.ALL_TABLES) }
+    val changes: Flow<DbChangeEvent> = legacyDb.invalidations.onStart {
+        emit(DbChangeEvent(0L, LegacyLedgerDb.ALL_TABLES))
+    }
 
     suspend fun getTransactionsForMonth(yearMonth: YearMonth, startDay: Int): List<LedgerTransaction> =
         withContext(Dispatchers.IO) {
@@ -143,38 +145,47 @@ class LedgerRepository(
 
     suspend fun getTotalStatsPoints(anchorMonth: YearMonth, startDay: Int, monthCount: Int = 6): List<TotalStatsPoint> =
         withContext(Dispatchers.IO) {
-            val months = (monthCount - 1 downTo 0).map { anchorMonth.minusMonths(it.toLong()) }
             val all = transactionDao.getAllActiveTransactions(orderAsc = true)
-            months.map { ym ->
-                val (start, end) = BillingPeriodCalculator.monthRange(ym, startDay)
-                var cum = Money.ZERO
-                var inc = Money.ZERO
-                var exp = Money.ZERO
-                for (tx in all) {
-                    if (!tx.date.isAfter(end)) {
-                        when (tx.type) {
-                            TxType.INCOME -> cum += tx.amount
-                            TxType.EXPENSE -> cum -= tx.amount
-                            TxType.TRANSFER -> Unit
-                        }
-                    }
-                    if (!tx.date.isBefore(start) && !tx.date.isAfter(end)) {
-                        when (tx.type) {
-                            TxType.INCOME -> inc += tx.amount
-                            TxType.EXPENSE -> exp += tx.amount
-                            TxType.TRANSFER -> Unit
-                        }
+            computeTotalStatsPoints(all, anchorMonth, startDay, monthCount)
+        }
+
+    fun computeTotalStatsPoints(
+        allTransactions: List<LedgerTransaction>,
+        anchorMonth: YearMonth,
+        startDay: Int,
+        monthCount: Int = 6
+    ): List<TotalStatsPoint> {
+        val months = (monthCount - 1 downTo 0).map { anchorMonth.minusMonths(it.toLong()) }
+        return months.map { ym ->
+            val (start, end) = BillingPeriodCalculator.monthRange(ym, startDay)
+            var cum = Money.ZERO
+            var inc = Money.ZERO
+            var exp = Money.ZERO
+            for (tx in allTransactions) {
+                if (!tx.date.isAfter(end)) {
+                    when (tx.type) {
+                        TxType.INCOME -> cum += tx.amount
+                        TxType.EXPENSE -> cum -= tx.amount
+                        TxType.TRANSFER -> Unit
                     }
                 }
-                TotalStatsPoint(
-                    label = ym.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() },
-                    yearMonth = ym,
-                    cumulativeBalance = cum,
-                    income = inc,
-                    expense = exp
-                )
+                if (!tx.date.isBefore(start) && !tx.date.isAfter(end)) {
+                    when (tx.type) {
+                        TxType.INCOME -> inc += tx.amount
+                        TxType.EXPENSE -> exp += tx.amount
+                        TxType.TRANSFER -> Unit
+                    }
+                }
             }
+            TotalStatsPoint(
+                label = ym.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() },
+                yearMonth = ym,
+                cumulativeBalance = cum,
+                income = inc,
+                expense = exp
+            )
         }
+    }
 
     suspend fun getMonthlySummaries(year: Int, startDay: Int): List<MonthlySummary> =
         withContext(Dispatchers.IO) {

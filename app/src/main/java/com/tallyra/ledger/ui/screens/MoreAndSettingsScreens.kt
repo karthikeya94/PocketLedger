@@ -25,11 +25,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tallyra.ledger.AppContainer
+import com.tallyra.ledger.data.legacy.DbChangeEvent
 import com.tallyra.ledger.data.prefs.AppPreferences
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.util.CategoryEmojiMapper
 import com.tallyra.ledger.ui.components.*
 import com.tallyra.ledger.ui.theme.LocalLedgerColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,8 +44,7 @@ fun MoreScreen(
     onOpenLlmExport: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenBudgets: () -> Unit,
-    onOpenTags: () -> Unit,
-    onOpenCategories: (Int) -> Unit
+    onOpenTags: () -> Unit
 ) {
     val prefs by container.prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = AppPreferences())
     val scope = rememberCoroutineScope()
@@ -102,10 +103,6 @@ fun MoreScreen(
                 ) {
                     Column {
                         SettingsRowCard("Configuration", "Start day, colors, sorting", leading = { Icon(Icons.Rounded.Tune, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = onOpenConfiguration)
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        SettingsRowCard("Expenses Categories", "Subcategories & emoji badges", leading = { Icon(Icons.Rounded.Category, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = { onOpenCategories(1) })
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        SettingsRowCard("Income Categories", "Income groups & ordering", leading = { Icon(Icons.Rounded.Savings, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = { onOpenCategories(0) })
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         SettingsRowCard("Accounts", "Cash, bank, card balances", leading = { Icon(Icons.Rounded.AccountBalanceWallet, null) }, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }, onClick = onOpenAccounts)
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -217,7 +214,7 @@ fun ConfigurationScreen(
     onOpenRepeats: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = emptySet())
+    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
     var config by remember { mutableStateOf(LedgerConfig()) }
 
     LaunchedEffect(changesTick) {
@@ -334,10 +331,11 @@ fun CategorySettingsScreen(
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = emptySet())
+    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
     var useSub by remember { mutableStateOf(true) }
     var isLoading by remember { mutableStateOf(true) }
+    var hasLoadedOnce by remember { mutableStateOf(false) }
     var addDialogParentUid by rememberSaveable { mutableStateOf<String?>(null) }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
     var pendingDelete by remember { mutableStateOf<Category?>(null) }
@@ -345,9 +343,10 @@ fun CategorySettingsScreen(
     var pendingDeleteChildCount by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(changesTick, categoryType) {
-        isLoading = true
+        if (!hasLoadedOnce) isLoading = true
         categories = container.ledgerRepo.getCategories().filter { it.type == categoryType }
         useSub = container.ledgerRepo.getConfig().useSubCategory
+        hasLoadedOnce = true
         isLoading = false
     }
 
@@ -402,7 +401,17 @@ fun CategorySettingsScreen(
                             Switch(
                                 checked = useSub,
                                 onCheckedChange = { enabled ->
-                                    scope.launch { container.ledgerRepo.setConfigKey("use_sub_category", if (enabled) "1" else "0") }
+                                    val previous = useSub
+                                    useSub = enabled
+                                    scope.launch {
+                                        try {
+                                            container.ledgerRepo.setConfigKey("use_sub_category", if (enabled) "1" else "0")
+                                        } catch (ce: CancellationException) {
+                                            throw ce
+                                        } catch (_: Throwable) {
+                                            useSub = previous
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -717,7 +726,7 @@ private fun CategoryEditorDialog(
 @Composable
 fun BudgetSettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = emptySet())
+    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
     var budgets by remember { mutableStateOf<List<BudgetItem>>(emptyList()) }
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
     var showAdd by remember { mutableStateOf(false) }
@@ -794,7 +803,7 @@ fun BudgetSettingsScreen(container: AppContainer, onBack: () -> Unit) {
 @Composable
 fun TagSettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = emptySet())
+    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
     var tags by remember { mutableStateOf<List<TagItem>>(emptyList()) }
     var showAdd by remember { mutableStateOf(false) }
 

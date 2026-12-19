@@ -7,6 +7,20 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Versioned invalidation event emitted on SQLite writes so consecutive writes
+ * to the same table always carry distinct equality values for Compose state.
+ */
+data class DbChangeEvent(
+    val version: Long,
+    val tables: Set<String>
+) {
+    companion object {
+        val INITIAL = DbChangeEvent(version = -1L, tables = emptySet())
+    }
+}
 
 /**
  * Pure SQLite wrapper around money_android.sqlite.
@@ -23,8 +37,9 @@ class LegacyLedgerDb(
     @Volatile
     private var database: SQLiteDatabase? = null
 
-    private val _invalidations = MutableSharedFlow<Set<String>>(extraBufferCapacity = 32)
-    val invalidations: SharedFlow<Set<String>> = _invalidations.asSharedFlow()
+    private val changeCounter = AtomicLong(0L)
+    private val _invalidations = MutableSharedFlow<DbChangeEvent>(extraBufferCapacity = 32)
+    val invalidations: SharedFlow<DbChangeEvent> = _invalidations.asSharedFlow()
 
     val dbFile: File
         get() = context.getDatabasePath(dbFileName)
@@ -63,12 +78,12 @@ class LegacyLedgerDb(
 
     fun notifyChanged(vararg tables: String) {
         if (tables.isNotEmpty()) {
-            _invalidations.tryEmit(tables.toSet())
+            _invalidations.tryEmit(DbChangeEvent(changeCounter.incrementAndGet(), tables.toSet()))
         }
     }
 
     fun notifyAllChanged() {
-        _invalidations.tryEmit(ALL_TABLES)
+        _invalidations.tryEmit(DbChangeEvent(changeCounter.incrementAndGet(), ALL_TABLES))
     }
 
     fun checkpointAndFlush() {

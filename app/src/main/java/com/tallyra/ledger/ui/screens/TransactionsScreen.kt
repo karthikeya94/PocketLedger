@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tallyra.ledger.AppContainer
+import com.tallyra.ledger.data.legacy.DbChangeEvent
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.util.BillingPeriodCalculator
 import com.tallyra.ledger.domain.util.CategoryEmojiMapper
@@ -52,7 +53,7 @@ fun TransactionsScreen(
     val prefs by container.prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = com.tallyra.ledger.data.prefs.AppPreferences())
     val lastRecurring by container.lastRecurringResult.collectAsStateWithLifecycle()
     val pendingConfirmations by container.pendingConfirmations.collectAsStateWithLifecycle()
-    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = emptySet())
+    val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var currentMonth by remember { mutableStateOf(YearMonth.now()) }
