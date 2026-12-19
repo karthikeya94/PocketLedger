@@ -142,16 +142,6 @@ data class SavingsGoal(
     val updatedAtMs: Long = System.currentTimeMillis()
 )
 
-data class ForecastSettings(
-    val enabled: Boolean = false,
-    val minTransactions: Int = 30,
-    val highConfidenceOnly: Boolean = false
-) {
-    companion object {
-        val MIN_TX_OPTIONS = listOf(10, 20, 30, 50, 100)
-    }
-}
-
 data class CurrencyInfo(
     val uid: String,
     val name: String,

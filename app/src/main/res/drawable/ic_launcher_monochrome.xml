@@ -1,26 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 13+ Material You themed icon silhouette: Coin & Trend Ring -->
+<!-- Android 13+ Material You themed icon silhouette: Minimal Monochrome Wallet & Money -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer coin ring -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M61,30 A25,25 0 1,0 78.5,58.5"
-        android:strokeWidth="4.5"
-        android:strokeLineCap="round"
-        android:strokeColor="#FFFFFF" />
-    <!-- Rising compound-growth curve -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M37,65 C45,63 50,51 56,52 C62,53 66,43 72,37"
-        android:strokeWidth="4"
-        android:strokeLineCap="round"
-        android:strokeColor="#FFFFFF" />
-    <!-- Goal milestone dot -->
+    <!-- Peeking banknote silhouette -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M73,32.8 A4.2,4.2 0 1,1 72.99,32.8 Z" />
+        android:pathData="M36,41 L64,29 C65.8,28.2 67.8,29.1 68.5,30.9 L72.5,41 Z" />
+    <!-- Note crease cutout -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,40 L64,31.5"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:strokeColor="#000000" />
+
+    <!-- Main wallet silhouette -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M35,41 L71,41 C74.3,41 77,43.7 77,47 L77,67 C77,70.3 74.3,73 71,73 L35,73 C31.7,73 29,70.3 29,67 L29,47 C29,43.7 31.7,41 35,41 Z" />
+
+    <!-- Slot divider line cutout -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29,41 L77,41"
+        android:strokeWidth="1.6"
+        android:strokeColor="#000000" />
+    <!-- Subtle inner top fold cutout -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31,46.5 L75,46.5"
+        android:strokeWidth="1.1"
+        android:strokeColor="#000000" />
+
+    <!-- Clasp flap cutout -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M65,50.5 L78.5,50.5 C80.2,50.5 81.5,51.8 81.5,53.5 L81.5,60.5 C81.5,62.2 80.2,63.5 78.5,63.5 L65,63.5 C61.4,63.5 58.5,60.6 58.5,57 C58.5,53.4 61.4,50.5 65,50.5 Z" />
+
+    <!-- Clasp snap dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M65.5,54.8 A2.2,2.2 0 1,1 65.49,54.8 Z" />
+
+    <!-- Minimal detail lines -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M36,54.5 L48,54.5"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeColor="#000000" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M36,59.5 L44,59.5"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeColor="#000000" />
 </vector>

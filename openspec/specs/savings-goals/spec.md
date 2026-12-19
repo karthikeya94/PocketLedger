@@ -45,10 +45,15 @@ When a goal is linked to an `INOUTCOME` category/account (or manually logged), `
 - **WHEN** `SavingsGoalsScreen` renders the goal card
 - **THEN** the card displays `6 / 24 paid · 18 dues pending`, remaining balance, and respects `privacyMaskEnabled` on all monetary figures
 
+#### Scenario: Creating a goal auto-creates and links a matching category
+- **GIVEN** the user adds a new goal on `SavingsGoalsScreen` by selecting a preset name (e.g., `Bike`) or entering a custom name (e.g., `Japan Trip`) without manually selecting an existing category
+- **WHEN** the user taps `Save Goal`
+- **THEN** the app creates a top-level expense category in `ZCATEGORY` matching the goal name (or reuses an existing active expense parent category with the exact same name, case-insensitive) and links its `uid` to the saved goal
+
 #### Scenario: Logging a goal contribution one-tap
 - **GIVEN** the user taps `Log Contribution` on an active goal card
 - **WHEN** confirmed with the default or edited contribution amount
-- **THEN** a standard `INOUTCOME` entry is persisted in `money_android.sqlite`, and the goal's completed/pending dues counters update immediately
+- **THEN** the app uses the goal's linked category (never falling back to an unrelated existing category); if the linked category is missing or unset, it creates or reuses a category matching the goal name and relinks the goal before inserting the `INOUTCOME` entry, updating completed/pending dues counters immediately
 
 #### Scenario: Handling goal with missing linked category after backup restore
 - **GIVEN** a goal references a `categoryUid` that no longer exists in `ZCATEGORY`

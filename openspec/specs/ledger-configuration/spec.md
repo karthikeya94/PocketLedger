@@ -157,14 +157,6 @@ Consecutive writes to the same SQLite table (including repeated `ZETC.use_sub_ca
 - **WHEN** the user selects `Ocean` or `Violet`
 - **THEN** the selection persists in DataStore, survives app restart and rotation, and immediately updates `TallyraTheme` accents and `StatsScreen` donut chart slices
 
-### Requirement: Expense Forecast configuration controls
-`ConfigurationScreen` (`route: configuration`) SHALL expose an `Expense Forecast` section with an `ON/OFF` switch (default `OFF`), a `Minimum transactions` selector (default `30`), and a `High confidence only (>= 90%)` switch, persisted in DataStore.
-
-#### Scenario: Enabling Expense Forecast and adjusting minimum transactions
-- **GIVEN** `expenseForecastEnabled` is `false` on `ConfigurationScreen`
-- **WHEN** the user toggles `Expense Forecast` ON and sets `Minimum transactions` to `20`
-- **THEN** both values persist in DataStore immediately and `StatsScreen` evaluates forecasts using the updated threshold on next render
-
 ### Requirement: Savings Goals tile on MoreScreen
 `MoreScreen` (`route: more`) SHALL include a `Savings Goals` tile linking to `SavingsGoalsScreen` (`route: savings_goals`) alongside `SIP & Bills` and `LLM Export`.
 

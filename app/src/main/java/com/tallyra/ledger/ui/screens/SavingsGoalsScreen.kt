@@ -148,9 +148,21 @@ fun SavingsGoalsScreen(
             onDismiss = { showSheet = false },
             onSave = { goal ->
                 scope.launch {
-                    container.savingsGoalRepo.saveGoal(goal)
+                    val isNewGoal = editingGoal == null
+                    val finalGoal = if (isNewGoal && goal.linkedCategoryUid.isNullOrBlank()) {
+                        val resolvedCatUid = resolveOrCreateGoalCategory(
+                            container = container,
+                            goalName = goal.name,
+                            categories = categories
+                        )
+                        categories = container.ledgerRepo.getCategories()
+                        goal.copy(linkedCategoryUid = resolvedCatUid)
+                    } else {
+                        goal
+                    }
+                    container.savingsGoalRepo.saveGoal(finalGoal)
                     showSheet = false
-                    snackbarHostState.showSnackbar("Saved goal \"${goal.name}\"")
+                    snackbarHostState.showSnackbar("Saved goal \"${finalGoal.name}\"")
                 }
             },
             onDelete = editingGoal?.let { existing ->
@@ -174,12 +186,24 @@ fun SavingsGoalsScreen(
             onDismiss = { logContributionGoal = null },
             onConfirm = { amount, catUid, accUid ->
                 scope.launch {
+                    val resolvedCatUid = if (catUid.isNotBlank()) {
+                        catUid
+                    } else {
+                        val createdUid = resolveOrCreateGoalCategory(
+                            container = container,
+                            goalName = goal.name,
+                            categories = categories
+                        )
+                        categories = container.ledgerRepo.getCategories()
+                        container.savingsGoalRepo.saveGoal(goal.copy(linkedCategoryUid = createdUid))
+                        createdUid
+                    }
                     container.ledgerRepo.saveTransaction(
                         existingUid = null,
                         type = TxType.EXPENSE,
                         amount = amount,
                         date = LocalDate.now(),
-                        categoryUid = catUid,
+                        categoryUid = resolvedCatUid,
                         accountUid = accUid,
                         note = "${goal.name} contribution"
                     )
@@ -436,8 +460,8 @@ private fun SavingsGoalEditorSheet(
                     FilterChip(
                         selected = goalType == t,
                         onClick = {
+                            if (name.isBlank() || name == goalType.label) name = t.label
                             goalType = t
-                            if (name.isBlank()) name = t.label
                         },
                         label = { Text("${t.defaultEmoji} ${t.label}") }
                     )
@@ -573,6 +597,14 @@ private fun SavingsGoalEditorSheet(
                 }
             }
 
+            if (existing == null && linkedCategoryUid == null && name.isNotBlank()) {
+                Text(
+                    text = "A category named \"${name.trim()}\" will be created and linked automatically.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Button(
                 onClick = {
                     onSave(
@@ -613,13 +645,11 @@ private fun LogContributionDialog(
     onConfirm: (Money, String, String) -> Unit
 ) {
     var amountText by remember { mutableStateOf(goal.contribution.toPlainDecimalString()) }
-    val defaultCat = goal.linkedCategoryUid?.takeIf { uid -> categories.any { it.uid == uid } }
-        ?: categories.firstOrNull { !it.isIncome }?.uid
-        ?: categories.firstOrNull()?.uid.orEmpty()
+    val linkedCatUid = goal.linkedCategoryUid?.takeIf { uid -> categories.any { it.uid == uid } }.orEmpty()
     val defaultAcc = goal.linkedAccountUid?.takeIf { uid -> accounts.any { it.uid == uid } }
         ?: accounts.firstOrNull()?.uid.orEmpty()
     val amount = Money.fromStringOrNull(amountText) ?: Money.ZERO
-    val canConfirm = amount.minorUnits > 0L && defaultCat.isNotBlank() && defaultAcc.isNotBlank()
+    val canConfirm = amount.minorUnits > 0L && defaultAcc.isNotBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -627,6 +657,13 @@ private fun LogContributionDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Add a standard ledger entry for \"${goal.name}\".")
+                if (linkedCatUid.isBlank()) {
+                    Text(
+                        text = "No linked category found — \"${goal.name}\" will be created and linked.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
@@ -639,7 +676,7 @@ private fun LogContributionDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(amount, defaultCat, defaultAcc) },
+                onClick = { onConfirm(amount, linkedCatUid, defaultAcc) },
                 enabled = canConfirm
             ) {
                 Text("Log")
@@ -648,5 +685,21 @@ private fun LogContributionDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
+    )
+}
+
+private suspend fun resolveOrCreateGoalCategory(
+    container: AppContainer,
+    goalName: String,
+    categories: List<Category>
+): String {
+    val trimmed = goalName.trim()
+    val existing = categories.firstOrNull { cat ->
+        !cat.isIncome && cat.isParent && cat.name.equals(trimmed, ignoreCase = true)
+    }
+    return existing?.uid ?: container.ledgerRepo.addCategory(
+        name = trimmed,
+        type = 1, // Expense category
+        parentUid = "0"
     )
 }

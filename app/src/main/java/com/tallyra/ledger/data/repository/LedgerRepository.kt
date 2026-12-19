@@ -3,18 +3,12 @@ package com.tallyra.ledger.data.repository
 import android.content.Context
 import android.net.Uri
 import com.tallyra.ledger.data.legacy.*
-import com.tallyra.ledger.data.local.CategoryExpenseForecastDao
-import com.tallyra.ledger.data.local.CategoryExpenseForecastEntity
 import com.tallyra.ledger.data.local.CompressedTransactionImage
-import com.tallyra.ledger.data.local.RecurringRuleDao
 import com.tallyra.ledger.data.local.TransactionImageCompressor
 import com.tallyra.ledger.data.local.TransactionImageDao
 import com.tallyra.ledger.data.local.TransactionImageEntity
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.util.BillingPeriodCalculator
-import com.tallyra.ledger.domain.util.CategoryExpenseForecastCalculator
-import com.tallyra.ledger.domain.util.ForecastPeriodType
-import com.tallyra.ledger.domain.util.PeriodForecastResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.withContext
@@ -36,9 +30,7 @@ class LedgerRepository(
     val favoriteDao: FavoriteDao,
     val repeatDao: RepeatDao,
     val photoDao: PhotoDao,
-    private val forecastDao: CategoryExpenseForecastDao? = null,
-    private val transactionImageDao: TransactionImageDao? = null,
-    private val recurringRuleDao: RecurringRuleDao? = null
+    private val transactionImageDao: TransactionImageDao? = null
 ) {
     val changes: Flow<DbChangeEvent> = legacyDb.invalidations.onStart {
         emit(DbChangeEvent(0L, LegacyLedgerDb.ALL_TABLES))
@@ -150,73 +142,6 @@ class LedgerRepository(
 
     suspend fun deleteTransactionImage(txUid: String) =
         withContext(Dispatchers.IO) { transactionImageDao?.deleteByTxUid(txUid) }
-
-    suspend fun computeAndCacheExpenseForecast(
-        periodType: ForecastPeriodType,
-        anchorDate: LocalDate,
-        anchorMonth: YearMonth,
-        startDay: Int,
-        weekStartDay: Int,
-        today: LocalDate = LocalDate.now(),
-        minTransactions: Int = 0,
-        highConfidenceOnly: Boolean = false
-    ): PeriodForecastResult = withContext(Dispatchers.IO) {
-        val (fetchStart, fetchEnd) = CategoryExpenseForecastCalculator.combinedFetchRange(
-            periodType = periodType,
-            anchorDate = anchorDate,
-            anchorMonth = anchorMonth,
-            startDay = startDay,
-            weekStartDay = weekStartDay
-        )
-        val txs = transactionDao.getTransactionsInRange(fetchStart, fetchEnd)
-        val fixedByParent = if (periodType == ForecastPeriodType.MONTHLY && recurringRuleDao != null) {
-            val catParentMap = categoryDao.getAllActive().associate { cat ->
-                cat.uid to if (cat.isParent) cat.uid else cat.parentUid
-            }
-            recurringRuleDao.getAll()
-                .filter { it.isEnabled }
-                .groupBy { rule -> catParentMap[rule.categoryUid] ?: rule.categoryUid }
-                .mapValues { (_, rules) -> rules.sumOf { it.amountMinor } }
-        } else {
-            emptyMap()
-        }
-        val result = CategoryExpenseForecastCalculator.compute(
-            periodType = periodType,
-            anchorDate = anchorDate,
-            anchorMonth = anchorMonth,
-            startDay = startDay,
-            weekStartDay = weekStartDay,
-            transactions = txs,
-            today = today,
-            fixedCommitmentsByParentCategory = fixedByParent,
-            minTransactions = minTransactions,
-            highConfidenceOnly = highConfidenceOnly
-        )
-        forecastDao?.let { dao ->
-            val nowMs = System.currentTimeMillis()
-            dao.deleteForPeriod(periodType.name, result.periodKey)
-            if (result.byCategory.isNotEmpty()) {
-                val rows = result.byCategory.values.map { item ->
-                    CategoryExpenseForecastEntity(
-                        periodType = periodType.name,
-                        periodKey = result.periodKey,
-                        categoryUid = item.categoryUid,
-                        predictedMinor = item.predicted.minorUnits,
-                        actualSoFarMinor = item.actual.minorUnits,
-                        confidencePct = item.confidencePct,
-                        sampleCount = item.sampleCount,
-                        computedAtMs = nowMs
-                    )
-                }
-                dao.upsertAll(rows)
-            }
-        }
-        result
-    }
-
-    suspend fun clearForecastCache() = withContext(Dispatchers.IO) {
-        forecastDao?.clearAll()
-    }
 
     suspend fun getCategories(): List<Category> = withContext(Dispatchers.IO) {
         categoryDao.getAllActive()

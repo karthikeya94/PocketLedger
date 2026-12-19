@@ -11,8 +11,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,7 +20,7 @@ import java.io.File
 class AppPreferencesDefaultsTest {
 
     @Test
-    fun `defaults set forecast OFF and palette EMERALD and persist updates`() = runBlocking {
+    fun `defaults set palette EMERALD and persist updates`() = runBlocking {
         val context: Context = ApplicationProvider.getApplicationContext()
         val file = File(context.cacheDir, "prefs_test_${System.nanoTime()}.preferences_pb")
         val dsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -34,20 +32,11 @@ class AppPreferencesDefaultsTest {
             val repo = UserPreferencesRepository(ds)
 
             val initial = repo.current()
-            assertFalse(initial.expenseForecastEnabled)
-            assertEquals(30, initial.expenseForecastMinTx)
-            assertFalse(initial.expenseForecastHighConfOnly)
             assertEquals(AppColorPalette.EMERALD, initial.colorPalette)
 
-            repo.setExpenseForecastEnabled(true)
-            repo.setExpenseForecastMinTx(20)
-            repo.setExpenseForecastHighConfOnly(true)
             repo.setColorPalette(AppColorPalette.OCEAN)
 
             val updated = repo.current()
-            assertTrue(updated.expenseForecastEnabled)
-            assertEquals(20, updated.expenseForecastMinTx)
-            assertTrue(updated.expenseForecastHighConfOnly)
             assertEquals(AppColorPalette.OCEAN, updated.colorPalette)
         } finally {
             dsScope.cancel()

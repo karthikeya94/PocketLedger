@@ -50,9 +50,7 @@ class AppContainer(context: Context) {
         favoriteDao = favoriteDao,
         repeatDao = repeatDao,
         photoDao = photoDao,
-        forecastDao = localDb.categoryExpenseForecastDao(),
-        transactionImageDao = localDb.transactionImageDao(),
-        recurringRuleDao = localDb.recurringRuleDao()
+        transactionImageDao = localDb.transactionImageDao()
     )
 
     val savingsGoalRepo = SavingsGoalRepository(localDb.savingsGoalDao())

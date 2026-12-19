@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,9 +23,7 @@ import com.tallyra.ledger.data.prefs.AppPreferences
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.util.BillingPeriodCalculator
 import com.tallyra.ledger.domain.util.CategoryEmojiMapper
-import com.tallyra.ledger.domain.util.ForecastPeriodType
 import com.tallyra.ledger.domain.util.IndianNumberFormatter
-import com.tallyra.ledger.domain.util.PeriodForecastResult
 import com.tallyra.ledger.ui.components.*
 import com.tallyra.ledger.ui.theme.LocalLedgerColors
 import kotlinx.coroutines.CancellationException
@@ -40,14 +37,7 @@ private enum class StatsPeriod(val label: String) {
     WEEKLY("Weekly"),
     MONTHLY("Monthly"),
     ANNUALLY("Annually"),
-    PERIOD("Period");
-
-    fun toForecastPeriodType(): ForecastPeriodType? = when (this) {
-        WEEKLY -> ForecastPeriodType.WEEKLY
-        MONTHLY -> ForecastPeriodType.MONTHLY
-        ANNUALLY -> ForecastPeriodType.ANNUALLY
-        PERIOD -> null
-    }
+    PERIOD("Period")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,13 +74,6 @@ fun StatsScreen(container: AppContainer) {
     var retryTick by remember { mutableIntStateOf(0) }
     var drillDownSlice by remember { mutableStateOf<StatsSlice?>(null) }
 
-    var forecast by remember { mutableStateOf<PeriodForecastResult?>(null) }
-    var isForecastLoading by remember { mutableStateOf(false) }
-    var forecastError by remember { mutableStateOf<String?>(null) }
-
-    val forecastPeriodType = periodMode.toForecastPeriodType()
-    val showForecast = selectedTab == 1 && forecastPeriodType != null && prefs.expenseForecastEnabled
-
     LaunchedEffect(periodMode, anchorMonth, anchorDate, customStart, customEnd, selectedTab, changesTick, retryTick) {
         if (changesTick.version < 0L) return@LaunchedEffect
         isLoading = true
@@ -116,47 +99,6 @@ fun StatsScreen(container: AppContainer) {
             slices = emptyList()
         } finally {
             isLoading = false
-        }
-    }
-
-    // Separate non-blocking forecast load so actual stats & DonutPieChart never block or fail with it
-    LaunchedEffect(
-        showForecast,
-        forecastPeriodType,
-        anchorMonth,
-        anchorDate,
-        prefs.expenseForecastMinTx,
-        prefs.expenseForecastHighConfOnly,
-        changesTick,
-        retryTick
-    ) {
-        if (changesTick.version < 0L) return@LaunchedEffect
-        if (!showForecast) {
-            forecast = null
-            forecastError = null
-            isForecastLoading = false
-            return@LaunchedEffect
-        }
-        isForecastLoading = true
-        forecastError = null
-        try {
-            val cfg = container.ledgerRepo.getConfig()
-            forecast = container.ledgerRepo.computeAndCacheExpenseForecast(
-                periodType = forecastPeriodType,
-                anchorDate = anchorDate,
-                anchorMonth = anchorMonth,
-                startDay = cfg.startDay,
-                weekStartDay = cfg.weekStartDay,
-                minTransactions = prefs.expenseForecastMinTx,
-                highConfidenceOnly = prefs.expenseForecastHighConfOnly
-            )
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            forecastError = e.message ?: "Forecast unavailable."
-            forecast = null
-        } finally {
-            isForecastLoading = false
         }
     }
 
@@ -241,42 +183,16 @@ fun StatsScreen(container: AppContainer) {
             if (isLoading) {
                 LoadingView()
             } else if (slices.isEmpty() && errorMsg == null) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    if (showForecast) {
-                        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            ExpenseForecastSummaryCard(
-                                forecast = forecast,
-                                isLoading = isForecastLoading,
-                                errorText = forecastError,
-                                masked = prefs.privacyMaskEnabled,
-                                symbol = symbol,
-                                grouping = prefs.digitGrouping
-                            )
-                        }
-                    }
-                    EmptyStateView(
-                        title = "No data available",
-                        subtitle = "No ${if (selectedTab == 0) "income" else "expense"} records found for this period."
-                    )
-                }
+                EmptyStateView(
+                    title = "No data available",
+                    subtitle = "No ${if (selectedTab == 0) "income" else "expense"} records found for this period."
+                )
             } else if (slices.isNotEmpty()) {
                 val activeTotal = if (selectedTab == 0) totalIncome else totalExpense
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (showForecast) {
-                        item(key = "forecast_summary") {
-                            ExpenseForecastSummaryCard(
-                                forecast = forecast,
-                                isLoading = isForecastLoading,
-                                errorText = forecastError,
-                                masked = prefs.privacyMaskEnabled,
-                                symbol = symbol,
-                                grouping = prefs.digitGrouping
-                            )
-                        }
-                    }
                     item(key = "donut_chart") {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
@@ -294,7 +210,6 @@ fun StatsScreen(container: AppContainer) {
                     itemsIndexed(slices, key = { _, s -> s.categoryUid }) { idx, slice ->
                         val chipColor = colors.chartPalette[idx % colors.chartPalette.size]
                         val display = CategoryEmojiMapper.resolve(slice.categoryName, isIncome = selectedTab == 0)
-                        val catForecast = if (showForecast) forecast?.byCategory?.get(slice.categoryUid) else null
                         Surface(
                             modifier = Modifier.fillMaxWidth().clickable { drillDownSlice = slice },
                             shape = RoundedCornerShape(14.dp),
@@ -321,41 +236,6 @@ fun StatsScreen(container: AppContainer) {
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    if (catForecast != null) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            val predLabel = if (prefs.privacyMaskEnabled) {
-                                                "Pred: $symbol ••••"
-                                            } else {
-                                                "Pred: ${IndianNumberFormatter.format(catForecast.predicted, symbol, prefs.digitGrouping)}"
-                                            }
-                                            Text(
-                                                text = predLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            val badgeColor = when {
-                                                catForecast.isLowData -> MaterialTheme.colorScheme.surfaceContainerHighest
-                                                catForecast.confidencePct >= 70 -> colors.positive.copy(alpha = 0.18f)
-                                                catForecast.confidencePct >= 40 -> colors.warning.copy(alpha = 0.18f)
-                                                else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                                            }
-                                            val badgeContentColor = when {
-                                                catForecast.isLowData -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                catForecast.confidencePct >= 70 -> colors.positive
-                                                catForecast.confidencePct >= 40 -> colors.warning
-                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                            PillTag(
-                                                text = if (catForecast.isLowData) "Low data" else "${catForecast.confidencePct}%",
-                                                containerColor = badgeColor,
-                                                contentColor = badgeContentColor
-                                            )
-                                        }
-                                    }
                                 }
                                 MaskedAmountText(
                                     money = slice.amount,
@@ -418,218 +298,6 @@ fun StatsScreen(container: AppContainer) {
                 },
                 dismissButton = { TextButton(onClick = { showCustomDialog = false }) { Text("Cancel") } }
             )
-        }
-    }
-}
-
-@Composable
-private fun ExpenseForecastSummaryCard(
-    forecast: PeriodForecastResult?,
-    isLoading: Boolean,
-    errorText: String?,
-    masked: Boolean,
-    symbol: String,
-    grouping: DigitGrouping
-) {
-    val colors = LocalLedgerColors.current
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, colors.cardBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoGraph,
-                    contentDescription = "Expense forecast",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (forecast?.isCurrentOrFuture == false) "Forecast vs Actual" else "Expense Forecast",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                if (forecast != null && forecast.meetsMinTransactions) {
-                    val confBg = when {
-                        forecast.highConfidenceOnly && forecast.byCategory.isEmpty() -> MaterialTheme.colorScheme.surfaceContainerHighest
-                        forecast.isLowData -> MaterialTheme.colorScheme.surfaceContainerHighest
-                        forecast.overallConfidencePct >= 70 -> colors.positive.copy(alpha = 0.18f)
-                        forecast.overallConfidencePct >= 40 -> colors.warning.copy(alpha = 0.18f)
-                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    }
-                    val confFg = when {
-                        forecast.highConfidenceOnly && forecast.byCategory.isEmpty() -> MaterialTheme.colorScheme.onSurfaceVariant
-                        forecast.isLowData -> MaterialTheme.colorScheme.onSurfaceVariant
-                        forecast.overallConfidencePct >= 70 -> colors.positive
-                        forecast.overallConfidencePct >= 40 -> colors.warning
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    val badgeText = when {
-                        forecast.highConfidenceOnly && forecast.byCategory.isEmpty() -> "No 90%+ data"
-                        forecast.isLowData -> "Low data · 10%"
-                        else -> "${forecast.overallConfidencePct}% conf."
-                    }
-                    PillTag(
-                        text = badgeText,
-                        containerColor = confBg,
-                        contentColor = confFg
-                    )
-                }
-            }
-
-            if (isLoading) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            when {
-                errorText != null -> {
-                    Text(
-                        text = errorText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.warning
-                    )
-                }
-                forecast != null && !forecast.meetsMinTransactions -> {
-                    Text(
-                        text = "${forecast.expenseTxCount} / ${forecast.minTransactionsRequired} transactions needed for forecast",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    LinearProgressIndicator(
-                        progress = {
-                            if (forecast.minTransactionsRequired > 0) {
-                                (forecast.expenseTxCount.toFloat() / forecast.minTransactionsRequired.toFloat()).coerceIn(0f, 1f)
-                            } else 0f
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                forecast != null && forecast.highConfidenceOnly && forecast.byCategory.isEmpty() -> {
-                    Text(
-                        text = "Showing high-confidence (90%+) forecasts only. No categories meet that threshold for this period yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                forecast != null -> {
-                    if (forecast.highConfidenceOnly && forecast.filteredOutCount > 0) {
-                        Text(
-                            text = "Showing high-confidence (90%+) forecasts only (${forecast.filteredOutCount} hidden)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (forecast.isCurrentOrFuture) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Predicted Total",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                MaskedAmountText(
-                                    money = forecast.totalPredicted,
-                                    masked = masked,
-                                    symbol = symbol,
-                                    grouping = grouping,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.expense
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "Actual so far",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                MaskedAmountText(
-                                    money = forecast.totalActual,
-                                    masked = masked,
-                                    symbol = symbol,
-                                    grouping = grouping,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    } else {
-                        val delta = Money(forecast.totalActual.minorUnits - forecast.totalPredicted.minorUnits)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Predicted",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                MaskedAmountText(
-                                    money = forecast.totalPredicted,
-                                    masked = masked,
-                                    symbol = symbol,
-                                    grouping = grouping,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "Actual",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                MaskedAmountText(
-                                    money = forecast.totalActual,
-                                    masked = masked,
-                                    symbol = symbol,
-                                    grouping = grouping,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.expense
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "Diff",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                val diffText = if (masked) {
-                                    "••••"
-                                } else {
-                                    IndianNumberFormatter.format(delta, symbol, grouping, showPlus = true)
-                                }
-                                Text(
-                                    text = diffText,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (delta.minorUnits > 0L) colors.expense else colors.positive
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = if (forecast.isLowData) {
-                            "Needs more past ${forecast.periodType.name.lowercase()} history for higher confidence."
-                        } else {
-                            "Weighted moving average from up to ${forecast.periodType.lookbackCount} prior completed periods."
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
         }
     }
 }

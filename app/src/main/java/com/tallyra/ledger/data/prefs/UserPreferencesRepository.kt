@@ -20,10 +20,7 @@ data class AppPreferences(
     val lastRecurringCheckDate: String? = null,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val digitGrouping: DigitGrouping = DigitGrouping.INDIAN,
-    val colorPalette: AppColorPalette = AppColorPalette.EMERALD,
-    val expenseForecastEnabled: Boolean = false,
-    val expenseForecastMinTx: Int = 30,
-    val expenseForecastHighConfOnly: Boolean = false
+    val colorPalette: AppColorPalette = AppColorPalette.EMERALD
 )
 
 class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
@@ -45,10 +42,7 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
             }.getOrDefault(DigitGrouping.INDIAN),
             colorPalette = runCatching {
                 AppColorPalette.valueOf(prefs[KEY_COLOR_PALETTE] ?: AppColorPalette.EMERALD.name)
-            }.getOrDefault(AppColorPalette.EMERALD),
-            expenseForecastEnabled = prefs[KEY_EXPENSE_FORECAST_ENABLED] ?: false,
-            expenseForecastMinTx = prefs[KEY_EXPENSE_FORECAST_MIN_TX] ?: 30,
-            expenseForecastHighConfOnly = prefs[KEY_EXPENSE_FORECAST_HIGH_CONF_ONLY] ?: false
+            }.getOrDefault(AppColorPalette.EMERALD)
         )
     }
 
@@ -84,18 +78,6 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[KEY_COLOR_PALETTE] = palette.name }
     }
 
-    suspend fun setExpenseForecastEnabled(enabled: Boolean) {
-        dataStore.edit { it[KEY_EXPENSE_FORECAST_ENABLED] = enabled }
-    }
-
-    suspend fun setExpenseForecastMinTx(minTx: Int) {
-        dataStore.edit { it[KEY_EXPENSE_FORECAST_MIN_TX] = minTx.coerceAtLeast(1) }
-    }
-
-    suspend fun setExpenseForecastHighConfOnly(enabled: Boolean) {
-        dataStore.edit { it[KEY_EXPENSE_FORECAST_HIGH_CONF_ONLY] = enabled }
-    }
-
     companion object {
         val KEY_PRIVACY_MASK = booleanPreferencesKey("privacy_mask_enabled")
         val KEY_RECURRING_CADENCE = stringPreferencesKey("recurring_check_cadence")
@@ -103,8 +85,5 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_DIGIT_GROUPING = stringPreferencesKey("digit_grouping")
         val KEY_COLOR_PALETTE = stringPreferencesKey("color_palette")
-        val KEY_EXPENSE_FORECAST_ENABLED = booleanPreferencesKey("expense_forecast_enabled")
-        val KEY_EXPENSE_FORECAST_MIN_TX = intPreferencesKey("expense_forecast_min_tx")
-        val KEY_EXPENSE_FORECAST_HIGH_CONF_ONLY = booleanPreferencesKey("expense_forecast_high_conf_only")
     }
 }

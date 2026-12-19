@@ -68,25 +68,6 @@ data class LlmExportPresetEntity(
     val updatedAtMs: Long
 )
 
-@Entity(
-    tableName = "category_expense_forecast",
-    indices = [
-        Index(value = ["periodType", "periodKey", "categoryUid"], unique = true),
-        Index(value = ["periodType", "periodKey"])
-    ]
-)
-data class CategoryExpenseForecastEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val periodType: String, // "WEEKLY" | "MONTHLY" | "ANNUALLY"
-    val periodKey: String,  // e.g. "2026-W50" | "2026-12" | "2026"
-    val categoryUid: String,
-    val predictedMinor: Long,
-    val actualSoFarMinor: Long,
-    val confidencePct: Int,
-    val sampleCount: Int,
-    val computedAtMs: Long
-)
-
 @Entity(tableName = "transaction_image")
 data class TransactionImageEntity(
     @PrimaryKey val txUid: String,
@@ -225,21 +206,6 @@ interface LlmExportPresetDao {
 }
 
 @Dao
-interface CategoryExpenseForecastDao {
-    @Query("SELECT * FROM category_expense_forecast WHERE periodType = :periodType AND periodKey = :periodKey")
-    suspend fun getForPeriod(periodType: String, periodKey: String): List<CategoryExpenseForecastEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(rows: List<CategoryExpenseForecastEntity>)
-
-    @Query("DELETE FROM category_expense_forecast WHERE periodType = :periodType AND periodKey = :periodKey")
-    suspend fun deleteForPeriod(periodType: String, periodKey: String)
-
-    @Query("DELETE FROM category_expense_forecast")
-    suspend fun clearAll()
-}
-
-@Dao
 interface TransactionImageDao {
     // Lightweight metadata query: never loads imageBytes BLOB in list views
     @Query("SELECT txUid FROM transaction_image")
@@ -260,7 +226,7 @@ interface TransactionImageDao {
 
 /**
  * Isolated sidecar Room DB storing Tallyra/Coinleaf-only features (SIP/Bill rules,
- * execution logs, LLM export presets, category expense forecasts, and compressed
+ * execution logs, LLM export presets, savings goals, and compressed
  * transaction image BLOBs). Never merged into money_android.sqlite.
  */
 @Database(
@@ -268,18 +234,16 @@ interface TransactionImageDao {
         RecurringRuleEntity::class,
         RecurringExecutionLogEntity::class,
         LlmExportPresetEntity::class,
-        CategoryExpenseForecastEntity::class,
         TransactionImageEntity::class,
         SavingsGoalEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class LocalFeaturesDatabase : RoomDatabase() {
     abstract fun recurringRuleDao(): RecurringRuleDao
     abstract fun recurringExecutionLogDao(): RecurringExecutionLogDao
     abstract fun llmExportPresetDao(): LlmExportPresetDao
-    abstract fun categoryExpenseForecastDao(): CategoryExpenseForecastDao
     abstract fun transactionImageDao(): TransactionImageDao
     abstract fun savingsGoalDao(): SavingsGoalDao
 
@@ -359,13 +323,19 @@ abstract class LocalFeaturesDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `category_expense_forecast`")
+            }
+        }
+
         fun create(context: Context): LocalFeaturesDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 LocalFeaturesDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

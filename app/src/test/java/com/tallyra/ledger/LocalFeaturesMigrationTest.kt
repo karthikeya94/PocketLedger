@@ -4,7 +4,6 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.tallyra.ledger.data.local.CategoryExpenseForecastEntity
 import com.tallyra.ledger.data.local.LocalFeaturesDatabase
 import com.tallyra.ledger.data.local.SavingsGoalEntity
 import com.tallyra.ledger.data.local.TransactionImageEntity
@@ -38,7 +37,7 @@ class LocalFeaturesMigrationTest {
     }
 
     @Test
-    fun `MIGRATION_1_2 preserves v1 rows and passes Room v2 schema validation`() = runTest {
+    fun `MIGRATION_1_2_3_4 preserves v1 rows, drops forecast table, and passes Room v4 schema validation`() = runTest {
         // Seed exact v1 schema from app/schemas/.../1.json
         SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { v1 ->
             v1.execSQL(
@@ -77,9 +76,13 @@ class LocalFeaturesMigrationTest {
             v1.version = 1
         }
 
-        // Open with Room v3 using MIGRATION_1_2 + MIGRATION_2_3 — validates exact schema on open
+        // Open with Room v4 using MIGRATION_1_2 + MIGRATION_2_3 + MIGRATION_3_4 — validates exact schema on open
         val migratedDb = Room.databaseBuilder(context, LocalFeaturesDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(LocalFeaturesDatabase.MIGRATION_1_2, LocalFeaturesDatabase.MIGRATION_2_3)
+            .addMigrations(
+                LocalFeaturesDatabase.MIGRATION_1_2,
+                LocalFeaturesDatabase.MIGRATION_2_3,
+                LocalFeaturesDatabase.MIGRATION_3_4
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -97,43 +100,12 @@ class LocalFeaturesMigrationTest {
             assertEquals(1, presets.size)
             assertEquals("Monthly Review", presets.first().name)
 
-            // New tables exist and start empty
-            assertTrue(migratedDb.categoryExpenseForecastDao().getForPeriod("MONTHLY", "2026-12").isEmpty())
+            // Forecast table has been removed by MIGRATION_3_4; transaction_image exists and starts empty
             assertTrue(migratedDb.transactionImageDao().getAttachedTxUids().isEmpty())
-
-            // Verify unique index on (periodType, periodKey, categoryUid) replaces cleanly
-            val fDao = migratedDb.categoryExpenseForecastDao()
-            fDao.upsertAll(
-                listOf(
-                    CategoryExpenseForecastEntity(
-                        periodType = "MONTHLY",
-                        periodKey = "2026-12",
-                        categoryUid = "cat-food",
-                        predictedMinor = 10000L,
-                        actualSoFarMinor = 4000L,
-                        confidencePct = 72,
-                        sampleCount = 5,
-                        computedAtMs = 100L
-                    )
-                )
+            val tableCheck = migratedDb.openHelper.readableDatabase.query(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='category_expense_forecast'"
             )
-            fDao.upsertAll(
-                listOf(
-                    CategoryExpenseForecastEntity(
-                        periodType = "MONTHLY",
-                        periodKey = "2026-12",
-                        categoryUid = "cat-food",
-                        predictedMinor = 12000L,
-                        actualSoFarMinor = 5000L,
-                        confidencePct = 75,
-                        sampleCount = 6,
-                        computedAtMs = 200L
-                    )
-                )
-            )
-            val stored = fDao.getForPeriod("MONTHLY", "2026-12")
-            assertEquals(1, stored.size)
-            assertEquals(12000L, stored.first().predictedMinor)
+            tableCheck.use { assertFalse(it.moveToFirst()) }
 
             // Verify transaction_image stores BLOB and getAttachedTxUids works
             val bytes = byteArrayOf(1, 2, 3, 4)
@@ -155,12 +127,11 @@ class LocalFeaturesMigrationTest {
     }
 
     @Test
-    fun `fresh v3 database initializes new tables empty and supports savings_goal`() = runTest {
+    fun `fresh v4 database initializes tables empty and supports savings_goal`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(context, LocalFeaturesDatabase::class.java)
             .allowMainThreadQueries()
             .build()
         try {
-            assertTrue(db.categoryExpenseForecastDao().getForPeriod("WEEKLY", "2026-W50").isEmpty())
             assertTrue(db.transactionImageDao().getAttachedTxUids().isEmpty())
             assertNull(db.transactionImageDao().getByTxUid("missing"))
             assertTrue(db.savingsGoalDao().getAll().isEmpty())
@@ -193,7 +164,7 @@ class LocalFeaturesMigrationTest {
     }
 
     @Test
-    fun `MIGRATION_2_3 preserves v2 rows and adds savings_goal table`() = runTest {
+    fun `MIGRATION_2_3_4 preserves v2 rows, adds savings_goal, and drops forecast table`() = runTest {
         val v2File = context.getDatabasePath("migration_v2_v3_test.db")
         if (v2File.exists()) v2File.delete()
         SQLiteDatabase.openOrCreateDatabase(v2File, null).use { v2 ->
@@ -228,13 +199,16 @@ class LocalFeaturesMigrationTest {
         }
 
         val db = Room.databaseBuilder(context, LocalFeaturesDatabase::class.java, v2File.absolutePath)
-            .addMigrations(LocalFeaturesDatabase.MIGRATION_2_3)
+            .addMigrations(LocalFeaturesDatabase.MIGRATION_2_3, LocalFeaturesDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {
             assertEquals(1, db.recurringRuleDao().getAll().size)
             assertEquals("Rent", db.recurringRuleDao().getAll().first().title)
             assertTrue(db.savingsGoalDao().getAll().isEmpty())
+            db.openHelper.readableDatabase.query(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='category_expense_forecast'"
+            ).use { assertFalse(it.moveToFirst()) }
         } finally {
             db.close()
             v2File.delete()

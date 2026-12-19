@@ -13,7 +13,6 @@ import com.tallyra.ledger.data.prefs.UserPreferencesRepository
 import com.tallyra.ledger.data.repository.LedgerRepository
 import com.tallyra.ledger.domain.model.*
 import com.tallyra.ledger.domain.usecase.EvaluateRecurringRulesUseCase
-import com.tallyra.ledger.domain.util.ForecastPeriodType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -62,7 +61,6 @@ class SchemaAndReferenceDatasetTest {
             favoriteDao = FavoriteDao(legacyDb),
             repeatDao = RepeatDao(legacyDb),
             photoDao = PhotoDao(legacyDb),
-            forecastDao = localDb.categoryExpenseForecastDao(),
             transactionImageDao = localDb.transactionImageDao()
         )
         recurringUseCase = EvaluateRecurringRulesUseCase(
@@ -315,7 +313,7 @@ class SchemaAndReferenceDatasetTest {
     }
 
     @Test
-    fun `repository saves compressed image metadata, rejects oversized BLOB, cascades delete, and caches forecast`() = runTest {
+    fun `repository saves compressed image metadata, rejects oversized BLOB, and cascades delete`() = runTest {
         val txUid = repo.saveTransaction(
             existingUid = null,
             type = TxType.EXPENSE,
@@ -344,19 +342,6 @@ class SchemaAndReferenceDatasetTest {
         repo.saveTransactionImage(txUid, CompressedTransactionImage(smallBytes, 320, 240))
         assertEquals(setOf(txUid), repo.attachedTxUids.first())
         assertArrayEquals(smallBytes, repo.getTransactionImage(txUid)!!.imageBytes)
-
-        // Forecast computes and persists into isolated sidecar table
-        val forecast = repo.computeAndCacheExpenseForecast(
-            periodType = ForecastPeriodType.MONTHLY,
-            anchorDate = LocalDate.of(2026, 12, 19),
-            anchorMonth = YearMonth.of(2026, 12),
-            startDay = 1,
-            weekStartDay = 0,
-            today = LocalDate.of(2026, 12, 19)
-        )
-        assertTrue(forecast.totalPredicted.minorUnits > 0L)
-        val cachedRows = localDb.categoryExpenseForecastDao().getForPeriod("MONTHLY", "2026-12")
-        assertTrue(cachedRows.isNotEmpty())
 
         // Deleting transaction cascades delete to transaction_image
         repo.deleteTransaction(txUid)

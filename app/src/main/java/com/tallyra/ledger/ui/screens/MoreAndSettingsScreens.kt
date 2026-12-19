@@ -303,7 +303,6 @@ fun ConfigurationScreen(
     val changesTick by container.ledgerRepo.changes.collectAsStateWithLifecycle(initialValue = DbChangeEvent.INITIAL)
     val prefs by container.prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = AppPreferences())
     var config by remember { mutableStateOf(LedgerConfig()) }
-    var minTxMenuOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(changesTick) {
         config = container.ledgerRepo.getConfig()
@@ -403,75 +402,6 @@ fun ConfigurationScreen(
                             "Income-Expenses Color",
                             valueText = if (config.moneyColorSet == 0) "Set. A" else "Set. B",
                             onClick = { scope.launch { container.ledgerRepo.setConfigKey("money_color", if (config.moneyColorSet == 0) "1" else "0") } }
-                        )
-                    }
-                }
-            }
-            item {
-                SectionHeader("Expense Forecast")
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, LocalLedgerColors.current.cardBorder)
-                ) {
-                    Column {
-                        SettingsRowCard(
-                            title = "Expense Forecast",
-                            subtitle = "Show predictions on Stats (Expenses tab)",
-                            trailing = {
-                                Switch(
-                                    checked = prefs.expenseForecastEnabled,
-                                    onCheckedChange = { enabled ->
-                                        scope.launch { container.prefsRepo.setExpenseForecastEnabled(enabled) }
-                                    }
-                                )
-                            },
-                            onClick = {
-                                scope.launch {
-                                    container.prefsRepo.setExpenseForecastEnabled(!prefs.expenseForecastEnabled)
-                                }
-                            }
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Box {
-                            SettingsRowCard(
-                                title = "Minimum transactions",
-                                subtitle = "Required across lookback window before predicting",
-                                valueText = "${prefs.expenseForecastMinTx}",
-                                onClick = { minTxMenuOpen = true }
-                            )
-                            DropdownMenu(
-                                expanded = minTxMenuOpen,
-                                onDismissRequest = { minTxMenuOpen = false }
-                            ) {
-                                ForecastSettings.MIN_TX_OPTIONS.forEach { count ->
-                                    DropdownMenuItem(
-                                        text = { Text("$count transactions") },
-                                        onClick = {
-                                            minTxMenuOpen = false
-                                            scope.launch { container.prefsRepo.setExpenseForecastMinTx(count) }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        SettingsRowCard(
-                            title = "High confidence only (≥ 90%)",
-                            subtitle = "Hide volatile categories below 90% measured confidence",
-                            trailing = {
-                                Switch(
-                                    checked = prefs.expenseForecastHighConfOnly,
-                                    onCheckedChange = { enabled ->
-                                        scope.launch { container.prefsRepo.setExpenseForecastHighConfOnly(enabled) }
-                                    }
-                                )
-                            },
-                            onClick = {
-                                scope.launch {
-                                    container.prefsRepo.setExpenseForecastHighConfOnly(!prefs.expenseForecastHighConfOnly)
-                                }
-                            }
                         )
                     }
                 }
