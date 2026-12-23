@@ -1,6 +1,6 @@
 # PocketLedger
 
-A strictly offline, native Android personal finance ledger built with Kotlin, Jetpack Compose, Material 3, and SQLite/Room.
+A native Android personal finance ledger built with Kotlin, Jetpack Compose, Material 3, and SQLite/Room.
 
 > **App Identity:** The user-facing app name is **PocketLedger** (`app/src/main/res/values/strings.xml`, `settings.gradle.kts`), while the Android package / `applicationId` remains `com.tallyra.ledger` (with `TallyraApplication` as the application class) to preserve on-device data compatibility.
 
