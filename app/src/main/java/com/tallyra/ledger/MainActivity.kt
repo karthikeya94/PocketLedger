@@ -117,10 +117,15 @@ private fun TallyraAppRoot(container: AppContainer) {
                     container = container,
                     onAddTransaction = { date ->
                         val dateArg = date?.toString().orEmpty()
-                        navController.navigate("transaction_editor?txUid=&date=$dateArg")
+                        navController.navigate("transaction_editor?txUid=&date=$dateArg&type=&categoryUid=&clearAccount=false")
+                    },
+                    onQuickAddCategory = { txType, categoryUid ->
+                        navController.navigate(
+                            "transaction_editor?txUid=&date=&type=${txType.doType}&categoryUid=$categoryUid&clearAccount=true"
+                        )
                     },
                     onEditTransaction = { uid ->
-                        navController.navigate("transaction_editor?txUid=$uid&date=")
+                        navController.navigate("transaction_editor?txUid=$uid&date=&type=&categoryUid=&clearAccount=false")
                     },
                     onNavigateBudgets = { navController.navigate("budgets") },
                     onNavigateRecurring = { navController.navigate("recurring_rules") }
@@ -150,18 +155,27 @@ private fun TallyraAppRoot(container: AppContainer) {
                 )
             }
             composable(
-                route = "transaction_editor?txUid={txUid}&date={date}",
+                route = "transaction_editor?txUid={txUid}&date={date}&type={type}&categoryUid={categoryUid}&clearAccount={clearAccount}",
                 arguments = listOf(
                     navArgument("txUid") { type = NavType.StringType; defaultValue = "" },
-                    navArgument("date") { type = NavType.StringType; defaultValue = "" }
+                    navArgument("date") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("type") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("categoryUid") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("clearAccount") { type = NavType.BoolType; defaultValue = false }
                 )
             ) { entry ->
                 val txUid = entry.arguments?.getString("txUid").orEmpty().ifBlank { null }
                 val date = entry.arguments?.getString("date").orEmpty().ifBlank { null }
+                val type = entry.arguments?.getString("type").orEmpty().ifBlank { null }
+                val categoryUid = entry.arguments?.getString("categoryUid").orEmpty().ifBlank { null }
+                val clearAccount = entry.arguments?.getBoolean("clearAccount") ?: false
                 TransactionEditorScreen(
                     container = container,
                     existingTxUid = txUid,
                     initialDateIso = date,
+                    initialTypeDoType = type,
+                    initialCategoryUid = categoryUid,
+                    clearAccount = clearAccount,
                     onDone = { navController.popBackStack() }
                 )
             }

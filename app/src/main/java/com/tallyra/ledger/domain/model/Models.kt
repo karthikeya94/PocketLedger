@@ -212,6 +212,15 @@ data class LedgerTransaction(
     val isDeleted: Boolean = false
 )
 
+data class FrequentCategory(
+    val categoryUid: String,
+    val categoryName: String,
+    val parentCategoryUid: String,
+    val parentCategoryName: String,
+    val type: TxType,
+    val usageCount: Int
+)
+
 data class MemoItem(
     val id: Long,
     val uid: String,

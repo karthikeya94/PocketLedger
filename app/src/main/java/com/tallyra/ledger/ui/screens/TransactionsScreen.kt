@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -16,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,6 +47,7 @@ private val MonthTabs = listOf("Daily", "Calendar", "Monthly", "Total", "Note")
 fun TransactionsScreen(
     container: AppContainer,
     onAddTransaction: (LocalDate?) -> Unit,
+    onQuickAddCategory: (TxType, String) -> Unit = { _, _ -> },
     onEditTransaction: (String) -> Unit,
     onNavigateBudgets: () -> Unit,
     onNavigateRecurring: () -> Unit
@@ -67,6 +71,7 @@ fun TransactionsScreen(
     var memos by remember { mutableStateOf<List<MemoItem>>(emptyList()) }
     var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
+    var frequentCategories by remember { mutableStateOf<List<FrequentCategory>>(emptyList()) }
     var config by remember { mutableStateOf(LedgerConfig()) }
     var currencySymbol by remember { mutableStateOf("₹") }
 
@@ -97,6 +102,7 @@ fun TransactionsScreen(
             monthlySummaries = container.ledgerRepo.getMonthlySummaries(currentYear, cfg.startDay)
             memos = container.ledgerRepo.getMemos()
             favorites = container.ledgerRepo.getFavorites()
+            frequentCategories = container.ledgerRepo.getFrequentCategories(days = 90, limit = 5)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -394,6 +400,13 @@ fun TransactionsScreen(
                 )
             }
 
+            if (selectedTab != 4 && !searchExpanded && frequentCategories.isNotEmpty()) {
+                QuickAddCategoryStrip(
+                    items = frequentCategories,
+                    onSelect = { freq -> onQuickAddCategory(freq.type, freq.categoryUid) }
+                )
+            }
+
             if (isLoading) {
                 LoadingView()
             } else {
@@ -537,6 +550,79 @@ fun TransactionsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun QuickAddCategoryStrip(
+    items: List<FrequentCategory>,
+    onSelect: (FrequentCategory) -> Unit
+) {
+    val colors = LocalLedgerColors.current
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+    ) {
+        item(key = "quick_add_label") {
+            Text(
+                text = "Quick add",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 2.dp)
+            )
+        }
+        items(items, key = { "${it.type.doType}:${it.categoryUid}" }) { freq ->
+            val isIncome = freq.type == TxType.INCOME
+            val hasParent = freq.parentCategoryUid != freq.categoryUid
+            val display = CategoryEmojiMapper.resolve(
+                rawName = freq.categoryName,
+                parentRawName = if (hasParent) freq.parentCategoryName else null,
+                isIncome = isIncome
+            )
+            val parentLabel = if (hasParent) {
+                CategoryEmojiMapper.resolve(freq.parentCategoryName, isIncome = isIncome).label
+            } else {
+                null
+            }
+            val accessibilityLabel = buildString {
+                append("Quick add ")
+                append(freq.type.label)
+                append(" ")
+                if (parentLabel != null) {
+                    append(parentLabel)
+                    append(" ")
+                }
+                append(display.label)
+            }
+            SuggestionChip(
+                onClick = { onSelect(freq) },
+                label = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ColorDot(
+                            color = if (isIncome) colors.income else colors.expense,
+                            size = 6.dp
+                        )
+                        Text(
+                            text = "${display.emoji} ${display.label}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .semantics { contentDescription = accessibilityLabel }
+            )
+        }
     }
 }
 

@@ -458,4 +458,70 @@ class SchemaAndReferenceDatasetTest {
         val reason = (result as LegacyLedgerDb.ValidationResult.Invalid).reason
         assertTrue("Expected CURRENCY missing in reason: $reason", reason.contains("CURRENCY"))
     }
+
+    @Test
+    fun `frequent categories query enforces 90-day cutoff, limit 5, non-transfer filter, tie-break, and soft-delete exclusion`() = runTest {
+        val today = LocalDate.now()
+        val foodParent = repo.addCategory("Food", type = 1, parentUid = "0")
+        val lunchSub = repo.addCategory("Lunch", type = 1, parentUid = foodParent)
+        val dinnerSub = repo.addCategory("Dinner", type = 1, parentUid = foodParent)
+        val transportParent = repo.addCategory("Transport", type = 1, parentUid = "0")
+        val healthParent = repo.addCategory("Health", type = 1, parentUid = "0")
+        val salaryParent = repo.addCategory("Salary", type = 0, parentUid = "0")
+        val extraParent = repo.addCategory("Books", type = 1, parentUid = "0")
+        val deletedParent = repo.addCategory("OldCat", type = 1, parentUid = "0")
+
+        suspend fun addTx(type: TxType, catUid: String, daysAgo: Long) {
+            repo.saveTransaction(
+                existingUid = null,
+                type = type,
+                amount = Money.fromDouble(100.0),
+                date = today.minusDays(daysAgo),
+                categoryUid = catUid,
+                accountUid = "1"
+            )
+        }
+
+        // Lunch: 4 recent
+        repeat(4) { addTx(TxType.EXPENSE, lunchSub, it.toLong() + 1) }
+        // Dinner: 3 recent + 5 older than 90 days (old ones must be ignored)
+        repeat(3) { addTx(TxType.EXPENSE, dinnerSub, it.toLong() + 2) }
+        repeat(5) { addTx(TxType.EXPENSE, dinnerSub, 95L + it) }
+        // Deleted category: 10 recent (must be excluded after soft delete)
+        repeat(10) { addTx(TxType.EXPENSE, deletedParent, it.toLong() + 1) }
+        repo.deleteCategory(deletedParent)
+        // Transfer: 8 recent (must be excluded)
+        repeat(8) { addTx(TxType.TRANSFER, extraParent, it.toLong() + 1) }
+        // Transport: 2 recent (latest 1 day ago)
+        addTx(TxType.EXPENSE, transportParent, 1)
+        addTx(TxType.EXPENSE, transportParent, 10)
+        // Health: 2 recent (latest 3 days ago -> loses tie to Transport)
+        addTx(TxType.EXPENSE, healthParent, 3)
+        addTx(TxType.EXPENSE, healthParent, 8)
+        // Salary (Income): 1 recent
+        addTx(TxType.INCOME, salaryParent, 5)
+        // Books (6th place): 1 recent, older than Salary
+        addTx(TxType.EXPENSE, extraParent, 20)
+
+        val top5 = repo.getFrequentCategories(days = 90, limit = 5)
+        assertEquals(5, top5.size)
+        assertEquals(lunchSub, top5[0].categoryUid)
+        assertEquals(foodParent, top5[0].parentCategoryUid)
+        assertEquals("Food", top5[0].parentCategoryName)
+        assertEquals(TxType.EXPENSE, top5[0].type)
+        assertEquals(4, top5[0].usageCount)
+
+        assertEquals(dinnerSub, top5[1].categoryUid)
+        assertEquals(3, top5[1].usageCount)
+
+        assertEquals(transportParent, top5[2].categoryUid)
+        assertEquals(2, top5[2].usageCount)
+
+        assertEquals(healthParent, top5[3].categoryUid)
+        assertEquals(2, top5[3].usageCount)
+
+        assertEquals(salaryParent, top5[4].categoryUid)
+        assertEquals(TxType.INCOME, top5[4].type)
+        assertEquals(1, top5[4].usageCount)
+    }
 }

@@ -24,8 +24,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -35,12 +39,30 @@ import com.tallyra.ledger.domain.model.DigitGrouping
 import com.tallyra.ledger.domain.model.Money
 import com.tallyra.ledger.domain.model.StatsSlice
 import com.tallyra.ledger.domain.model.TotalStatsPoint
+import com.tallyra.ledger.domain.util.AmountInputHelper
 import com.tallyra.ledger.domain.util.CategoryEmojiMapper
 import com.tallyra.ledger.domain.util.IndianNumberFormatter
 import com.tallyra.ledger.ui.theme.LocalLedgerColors
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+
+class AmountGroupingVisualTransformation(
+    private val grouping: DigitGrouping
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        val formatted = AmountInputHelper.formatForDisplay(raw, grouping)
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                AmountInputHelper.originalToTransformedOffset(raw, formatted, offset)
+
+            override fun transformedToOriginal(offset: Int): Int =
+                AmountInputHelper.transformedToOriginalOffset(raw, formatted, offset)
+        }
+        return TransformedText(AnnotatedString(formatted), offsetMapping)
+    }
+}
 
 @Composable
 fun CategoryEmojiBadge(

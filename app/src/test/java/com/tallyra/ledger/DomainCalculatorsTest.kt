@@ -2,8 +2,10 @@ package com.tallyra.ledger
 
 import com.tallyra.ledger.domain.model.DigitGrouping
 import com.tallyra.ledger.domain.model.Money
+import com.tallyra.ledger.domain.util.AmountInputHelper
 import com.tallyra.ledger.domain.util.BillingPeriodCalculator
 import com.tallyra.ledger.domain.util.CategoryEmojiMapper
+import com.tallyra.ledger.domain.util.DatePickerUtcConverter
 import com.tallyra.ledger.domain.util.IndianNumberFormatter
 import com.tallyra.ledger.domain.util.RecurringDateCalculator
 import org.junit.Assert.*
@@ -90,5 +92,70 @@ class DomainCalculatorsTest {
         assertEquals("📦", CategoryEmojiMapper.resolve("Other", isIncome = false).emoji)
         assertEquals("📥", CategoryEmojiMapper.resolve("Other", isIncome = true).emoji)
         assertEquals("🏷️", CategoryEmojiMapper.resolve("Mystery Custom").emoji)
+    }
+
+    @Test
+    fun `amount input sanitizer and comma grouping formatter handle indian and international values`() {
+        assertEquals("10000", AmountInputHelper.sanitize("10,000"))
+        assertEquals("125000.50", AmountInputHelper.sanitize("125,000.50abc"))
+        assertEquals("12.34", AmountInputHelper.sanitize("12.34.56"))
+        assertEquals("50", AmountInputHelper.sanitize("-50"))
+        assertEquals("1000.", AmountInputHelper.sanitize("1000."))
+        assertEquals("", AmountInputHelper.sanitize("abc"))
+
+        assertEquals("10,000", AmountInputHelper.formatForDisplay("10000", DigitGrouping.INDIAN))
+        assertEquals("10,000", AmountInputHelper.formatForDisplay("10000", DigitGrouping.INTERNATIONAL))
+        assertEquals("1,25,000.50", AmountInputHelper.formatForDisplay("125000.50", DigitGrouping.INDIAN))
+        assertEquals("125,000.50", AmountInputHelper.formatForDisplay("125000.50", DigitGrouping.INTERNATIONAL))
+        assertEquals("1,000.", AmountInputHelper.formatForDisplay("1000.", DigitGrouping.INDIAN))
+        assertEquals("", AmountInputHelper.formatForDisplay("", DigitGrouping.INDIAN))
+        assertEquals("10000.0", Money.fromStringOrNull("10,000")?.toPlainDecimalString())
+    }
+
+    @Test
+    fun `amount offset mapping stays monotonic and bounded across commas and decimals`() {
+        val cases = listOf(
+            "" to DigitGrouping.INDIAN,
+            "500" to DigitGrouping.INDIAN,
+            "10000" to DigitGrouping.INDIAN,
+            "1000." to DigitGrouping.INDIAN,
+            "125000.50" to DigitGrouping.INDIAN,
+            "125000.50" to DigitGrouping.INTERNATIONAL,
+            "12345678.9" to DigitGrouping.INDIAN
+        )
+        for ((raw, grouping) in cases) {
+            val formatted = AmountInputHelper.formatForDisplay(raw, grouping)
+            var prev = -1
+            for (origIdx in 0..raw.length) {
+                val mapped = AmountInputHelper.originalToTransformedOffset(raw, formatted, origIdx)
+                assertTrue("Offset out of bounds for '$raw' at $origIdx: $mapped", mapped in 0..formatted.length)
+                assertTrue("Non-monotonic mapping for '$raw' at $origIdx", mapped >= prev)
+                prev = mapped
+                val roundTrip = AmountInputHelper.transformedToOriginalOffset(raw, formatted, mapped)
+                assertEquals("Round-trip mismatch for '$raw' at $origIdx", origIdx, roundTrip)
+            }
+            var prevBack = -1
+            for (transIdx in 0..formatted.length) {
+                val back = AmountInputHelper.transformedToOriginalOffset(raw, formatted, transIdx)
+                assertTrue("Reverse offset out of bounds for '$formatted' at $transIdx: $back", back in 0..raw.length)
+                assertTrue("Non-monotonic reverse mapping for '$formatted' at $transIdx", back >= prevBack)
+                prevBack = back
+            }
+        }
+    }
+
+    @Test
+    fun `date picker utc conversion round-trips without timezone drift`() {
+        val dates = listOf(
+            LocalDate.of(2026, 1, 1),
+            LocalDate.of(2026, 12, 27),
+            LocalDate.of(2028, 2, 29),
+            LocalDate.of(2025, 11, 30)
+        )
+        for (date in dates) {
+            val millis = DatePickerUtcConverter.localDateToUtcMillis(date)
+            assertEquals(0L, millis % 86_400_000L)
+            assertEquals(date, DatePickerUtcConverter.utcMillisToLocalDate(millis))
+        }
     }
 }

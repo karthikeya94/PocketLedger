@@ -3,8 +3,10 @@ package com.tallyra.ledger.domain.util
 import com.tallyra.ledger.domain.model.DigitGrouping
 import com.tallyra.ledger.domain.model.Money
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
 import kotlin.math.abs
 
 object IndianNumberFormatter {
@@ -21,10 +23,7 @@ object IndianNumberFormatter {
         val absMinor = abs(minor)
         val whole = absMinor / 100
         val frac = (absMinor % 100).toString().padStart(2, '0')
-        val groupedWhole = when (grouping) {
-            DigitGrouping.INDIAN -> formatIndianWhole(whole)
-            DigitGrouping.INTERNATIONAL -> formatInternationalWhole(whole)
-        }
+        val groupedWhole = groupWholeDigits(whole.toString(), grouping)
         val sign = when {
             isNeg -> "-"
             showPlus && minor > 0 -> "+"
@@ -44,10 +43,7 @@ object IndianNumberFormatter {
         val absMinor = abs(minor)
         val whole = absMinor / 100
         val frac = (absMinor % 100).toString().padStart(2, '0')
-        val groupedWhole = when (grouping) {
-            DigitGrouping.INDIAN -> formatIndianWhole(whole)
-            DigitGrouping.INTERNATIONAL -> formatInternationalWhole(whole)
-        }
+        val groupedWhole = groupWholeDigits(whole.toString(), grouping)
         return if (isNeg) "-$groupedWhole.$frac" else "$groupedWhole.$frac"
     }
 
@@ -60,16 +56,21 @@ object IndianNumberFormatter {
         val absMinor = abs(minor)
         val whole = absMinor / 100
         val frac = absMinor % 100
-        val grouped = when (grouping) {
-            DigitGrouping.INDIAN -> formatIndianWhole(whole)
-            DigitGrouping.INTERNATIONAL -> formatInternationalWhole(whole)
-        }
+        val grouped = groupWholeDigits(whole.toString(), grouping)
         val sign = if (isNeg) "-" else ""
         return if (frac == 0L) "$sign$grouped" else "$sign$grouped.${frac.toString().padStart(2, '0').trimEnd('0')}"
     }
 
-    private fun formatIndianWhole(value: Long): String {
-        val s = value.toString()
+    fun groupWholeDigits(rawDigits: String, grouping: DigitGrouping): String {
+        val digits = rawDigits.filter { it.isDigit() }
+        if (digits.length <= 3) return digits
+        return when (grouping) {
+            DigitGrouping.INDIAN -> formatIndianWholeString(digits)
+            DigitGrouping.INTERNATIONAL -> formatInternationalWholeString(digits)
+        }
+    }
+
+    private fun formatIndianWholeString(s: String): String {
         if (s.length <= 3) return s
         val last3 = s.takeLast(3)
         var rest = s.dropLast(3)
@@ -82,8 +83,7 @@ object IndianNumberFormatter {
         return "$sb,$last3"
     }
 
-    private fun formatInternationalWhole(value: Long): String {
-        val s = value.toString()
+    private fun formatInternationalWholeString(s: String): String {
         if (s.length <= 3) return s
         val sb = StringBuilder()
         var count = 0
@@ -94,6 +94,82 @@ object IndianNumberFormatter {
         }
         return sb.reverse().toString()
     }
+}
+
+object AmountInputHelper {
+    /**
+     * Filters raw user input to keep only ASCII digits and at most one decimal
+     * point with up to 2 fractional digits. Commas and invalid characters are stripped.
+     */
+    fun sanitize(raw: String): String {
+        val sb = StringBuilder()
+        var hasDot = false
+        var fractionDigits = 0
+        for (ch in raw) {
+            when {
+                ch in '0'..'9' -> {
+                    if (hasDot) {
+                        if (fractionDigits < 2) {
+                            sb.append(ch)
+                            fractionDigits++
+                        }
+                    } else {
+                        sb.append(ch)
+                    }
+                }
+                ch == '.' && !hasDot -> {
+                    sb.append(ch)
+                    hasDot = true
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    fun formatForDisplay(raw: String, grouping: DigitGrouping): String {
+        if (raw.isEmpty()) return ""
+        val dotIndex = raw.indexOf('.')
+        val wholePart = if (dotIndex >= 0) raw.substring(0, dotIndex) else raw
+        val fracPart = if (dotIndex >= 0) raw.substring(dotIndex) else ""
+        val groupedWhole = IndianNumberFormatter.groupWholeDigits(wholePart, grouping)
+        return groupedWhole + fracPart
+    }
+
+    fun originalToTransformedOffset(raw: String, transformed: String, offset: Int): Int {
+        val clamped = offset.coerceIn(0, raw.length)
+        if (raw.isEmpty() || transformed.isEmpty()) return 0
+        val dotIndex = raw.indexOf('.')
+        val wholeLen = if (dotIndex >= 0) dotIndex else raw.length
+        if (clamped >= wholeLen) {
+            val transformedDotIndex = transformed.indexOf('.')
+            val transformedWholeLen = if (transformedDotIndex >= 0) transformedDotIndex else transformed.length
+            return (transformedWholeLen + (clamped - wholeLen)).coerceIn(0, transformed.length)
+        }
+        var digitsSeen = 0
+        for (i in transformed.indices) {
+            if (digitsSeen == clamped) return i
+            if (transformed[i] != ',') digitsSeen++
+        }
+        return transformed.length
+    }
+
+    fun transformedToOriginalOffset(raw: String, transformed: String, offset: Int): Int {
+        val clamped = offset.coerceIn(0, transformed.length)
+        if (raw.isEmpty() || transformed.isEmpty()) return 0
+        var commasBefore = 0
+        for (i in 0 until clamped) {
+            if (transformed[i] == ',') commasBefore++
+        }
+        return (clamped - commasBefore).coerceIn(0, raw.length)
+    }
+}
+
+object DatePickerUtcConverter {
+    fun localDateToUtcMillis(date: LocalDate): Long =
+        date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    fun utcMillisToLocalDate(utcMillis: Long): LocalDate =
+        Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate()
 }
 
 object BillingPeriodCalculator {

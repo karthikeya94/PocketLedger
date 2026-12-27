@@ -98,6 +98,53 @@ class TransactionDao(private val legacyDb: LegacyLedgerDb) {
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
     }
 
+    fun getTopFrequentCategories(sinceDate: LocalDate, limit: Int = 5): List<FrequentCategory> {
+        if (limit <= 0) return emptyList()
+        val db = legacyDb.getDatabase()
+        val sql = """
+            SELECT i.ctgUid,
+                   COALESCE(c.NAME, '') AS cat_name,
+                   COALESCE(c.pUid, '0') AS parent_uid,
+                   COALESCE(p.NAME, c.NAME, '') AS parent_name,
+                   i.DO_TYPE,
+                   COUNT(*) AS usage_count,
+                   MAX(i.WDATE) AS latest_date,
+                   MAX(i.ZDATE) AS latest_ts
+            FROM INOUTCOME i
+            INNER JOIN ZCATEGORY c ON i.ctgUid = c.uid AND COALESCE(c.C_IS_DEL, 0) = 0
+            LEFT JOIN ZCATEGORY p ON c.pUid = p.uid AND c.pUid != '0' AND COALESCE(p.C_IS_DEL, 0) = 0
+            WHERE COALESCE(i.IS_DEL, 0) = 0
+              AND i.DO_TYPE IN ('0', '1')
+              AND i.WDATE >= ?
+              AND i.ctgUid IS NOT NULL AND TRIM(i.ctgUid) != ''
+            GROUP BY i.ctgUid, i.DO_TYPE
+            ORDER BY usage_count DESC, latest_date DESC, latest_ts DESC
+            LIMIT ?
+        """.trimIndent()
+        return db.rawQuery(sql, arrayOf(sinceDate.toString(), limit.toString())).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val catUid = c.getStringOrEmpty(0)
+                    val catName = c.getStringOrEmpty(1)
+                    val rawParentUid = c.getStringOrEmpty(2)
+                    val rawParentName = c.getStringOrEmpty(3)
+                    val effectiveParentUid = if (rawParentUid == "0" || rawParentUid.isBlank()) catUid else rawParentUid
+                    val effectiveParentName = if (rawParentName.isBlank()) catName else rawParentName
+                    add(
+                        FrequentCategory(
+                            categoryUid = catUid,
+                            categoryName = catName,
+                            parentCategoryUid = effectiveParentUid,
+                            parentCategoryName = effectiveParentName,
+                            type = TxType.fromDoType(c.getStringOrEmpty(4)),
+                            usageCount = c.getIntOrZero(5)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun insert(
         type: TxType,
         amount: Money,

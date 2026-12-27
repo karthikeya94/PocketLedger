@@ -61,6 +61,12 @@ class LedgerRepository(
     suspend fun getNoteSuggestions(prefix: String): List<String> =
         withContext(Dispatchers.IO) { transactionDao.getDistinctNoteSuggestions(prefix) }
 
+    suspend fun getFrequentCategories(days: Int = 90, limit: Int = 5): List<FrequentCategory> =
+        withContext(Dispatchers.IO) {
+            val sinceDate = LocalDate.now().minusDays(days.toLong().coerceAtLeast(0L))
+            transactionDao.getTopFrequentCategories(sinceDate = sinceDate, limit = limit)
+        }
+
     suspend fun saveTransaction(
         existingUid: String?,
         type: TxType,
